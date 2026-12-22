@@ -11,7 +11,6 @@ import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing';
 import Dexie from 'dexie';
 import {
   ACTIVITY_LINKS_MAX,
-  ACTIVITY_NAME_MAX,
   GROUP_DEPTH_MAX,
   addDays,
   applyOp,
@@ -183,13 +182,16 @@ export interface Repo {
   renamePlan(id: string, name: string): Promise<Plan>;
   /** Puts a plan directly before another one (`null` = at the end), for drag and drop. */
   reorderPlan(id: string, beforeId: string | null): Promise<Plan>;
+  /** Other users can read a public plan (FR-265). */
+  setPlanPublic(id: string, isPublic: boolean): Promise<Plan>;
   /** Deletes a plan and its activities. */
   deletePlan(id: string): Promise<Plan>;
   /**
    * A new activity in the bottom row: it starts the day after the latest end in the plan
-   * (today in an empty plan) and lasts `NEW_ACTIVITY_DAYS`.
+   * (today in an empty plan) and lasts `NEW_ACTIVITY_DAYS`. With a live `afterId` it goes
+   * directly below that one instead, in the same section, starting when it ends (FR-262).
    */
-  createActivity(planId: string, name: string): Promise<Activity>;
+  createActivity(planId: string, name: string, afterId?: string): Promise<Activity>;
 
   /** A new calendar after the existing ones (docs/calendar/PRD.md FR-203). */
   createCalendar(name: string, color?: CalendarColor): Promise<Calendar>;
@@ -228,16 +230,10 @@ export interface Repo {
   /** Brings a deleted activity back; a group with what was deleted with it. */
   restoreActivity(id: string): Promise<Activity>;
   /**
-   * A new group in `targetId`'s place holding `targetId` and then `movedId` (FR-176),
-   * named "‹target› & ‹moved›". Returns the group. Errors: `loop` (the target is the moved
-   * activity or inside it), `depth` (deeper than GROUP_DEPTH_MAX), `invalid` (different plans,
-   * or the target is a group: use `moveToGroup`).
-   */
-  groupActivities(targetId: string, movedId: string): Promise<Activity>;
-  /**
-   * Makes `id` the last child of the group `parentId`, or (`null`) takes it out of its group
-   * to the top level, right after its old group. A group the move left empty is deleted
-   * (FR-178). Errors: `loop`, `depth`, `invalid` (not a group of the same plan).
+   * Makes `id` the last child of `parentId`, which becomes a section if it was not one
+   * (FR-267), or (`null`) takes it out of its section to the top level, right after it. A
+   * section left empty stays as an activity (FR-268). Errors: `loop`, `depth`, `invalid`
+   * (another plan).
    */
   moveToGroup(id: string, parentId: string | null): Promise<Activity>;
   /** Deletes a group and puts its children in its place (FR-186). Returns their ids. */
@@ -487,18 +483,6 @@ export function createRepo(db: TodonessDB, opts: { now?: () => number } = {}): R
     return liveActivity(group.id);
   }
 
-  /** Deletes `groupId` if it lost its last child, and so on up (FR-178). */
-  async function removeEmptied(planId: string, groupId: string | undefined): Promise<void> {
-    let id = groupId;
-    while (id !== undefined) {
-      const tree = planTree(await activitiesOfPlan(planId));
-      if (isGroup(tree, id) || !(await db.activities.get(id))) return;
-      const up = tree.parent.get(id);
-      await commit<Activity>('activity', 'delete', id, {});
-      id = up;
-    }
-  }
-
   /** Todos of a list that are not deleted, in key order. */
   async function todosOfList(listId: string): Promise<Todo[]> {
     const rows = await db.todos
@@ -724,6 +708,13 @@ export function createRepo(db: TodonessDB, opts: { now?: () => number } = {}): R
         return commit<Plan>('plan', 'update', id, { orderKey: choice.key });
       }),
 
+    setPlanPublic: (id, isPublic) =>
+      inTx(async () => {
+        const plan = await livePlan(id);
+        if (plan.isPublic === isPublic) return plan;
+        return commit<Plan>('plan', 'update', id, { isPublic });
+      }),
+
     deletePlan: (id) =>
       inTx(async () => {
         const plan = await db.plans.get(id);
@@ -735,14 +726,31 @@ export function createRepo(db: TodonessDB, opts: { now?: () => number } = {}): R
         return commit<Plan>('plan', 'delete', id, {});
       }),
 
-    createActivity: (planId, name) =>
+    createActivity: (planId, name, afterId) =>
       inTx(async () => {
         await livePlan(planId);
         const live = await activitiesOfPlan(planId);
+        const id = newId(now());
+        const after = live.find((a) => a.id === afterId);
+        if (after) {
+          const tree = planTree(live);
+          const span = spansOf(live, tree).get(after.id)!;
+          const parentId = tree.parent.get(after.id);
+          await commit<Activity>('activity', 'create', id, {
+            planId,
+            name,
+            start: addDays(span.start, span.days),
+            days: NEW_ACTIVITY_DAYS,
+            ...(parentId !== undefined && { parentId }),
+            orderKey: await keyAfter(planId, after.orderKey, new Set()),
+          });
+          await storeGroupSpans(planId);
+          return liveActivity(id);
+        }
         const free = live.map((a) => dayNumber(a.start) + a.days);
         const today = localDay(now());
         const last = await rowsOfPlan(planId).last(); // deleted rows keep their place
-        return commit<Activity>('activity', 'create', newId(now()), {
+        return commit<Activity>('activity', 'create', id, {
           planId,
           name,
           start: free.length > 0 ? addDays('1970-01-01', Math.max(...free)) : today,
@@ -950,12 +958,8 @@ export function createRepo(db: TodonessDB, opts: { now?: () => number } = {}): R
             await commit<Activity>('activity', 'delete', a.id, {});
           }
         }
-        // A group left without children goes too (FR-178), then the dates of those around it.
-        const up = tree.parent.get(id);
-        if (up !== undefined) {
-          await removeEmptied(activity.planId, up);
-          await storeGroupSpans(activity.planId);
-        }
+        // The section it was in stays, also when this was its last activity (FR-268).
+        if (tree.parent.has(id)) await storeGroupSpans(activity.planId);
         return deleted;
       }),
 
@@ -967,7 +971,6 @@ export function createRepo(db: TodonessDB, opts: { now?: () => number } = {}): R
         const ref = activity.fieldHlc.deletedAt;
         await commit<Activity>('activity', 'restore', id, {});
         const rows = await rowsOfPlan(activity.planId).toArray();
-        const byId = new Map(rows.map((a) => [a.id, a]));
         // What was deleted with it, not what was deleted on its own before (FR-186) …
         const back = new Set([id]);
         for (let grew = true; grew;) {
@@ -981,61 +984,8 @@ export function createRepo(db: TodonessDB, opts: { now?: () => number } = {}): R
             }
           }
         }
-        // … and the groups its deletion emptied and removed (FR-178).
-        for (let up = activity.parentId; up;) {
-          const group = byId.get(up);
-          if (!group || group.deletedAt === null || !deletedWith(group, ref)) break;
-          const live = rows.some(
-            (a) => a.parentId === up && a.deletedAt === null && !back.has(a.id),
-          );
-          if (live) break;
-          await commit<Activity>('activity', 'restore', up, {});
-          up = group.parentId;
-        }
         await reschedule(activity.planId); // its links count again
         return liveActivity(id);
-      }),
-
-    groupActivities: (targetId, movedId) =>
-      inTx(async () => {
-        if (targetId === movedId) throw new RepoError('loop', 'An activity cannot hold itself');
-        const target = await liveActivity(targetId);
-        const moved = await liveActivity(movedId);
-        if (target.planId !== moved.planId) {
-          throw new RepoError('invalid', 'Activities of different plans cannot be grouped');
-        }
-        const planId = target.planId;
-        const all = await activitiesOfPlan(planId);
-        const tree = planTree(all);
-        if (isGroup(tree, targetId)) throw new RepoError('invalid', 'The target is a group');
-        if (isInside(tree, targetId, movedId)) {
-          throw new RepoError('loop', 'A group cannot go into itself');
-        }
-        if (depthOf(tree, targetId) + heightOf(tree, movedId) > GROUP_DEPTH_MAX) {
-          throw new RepoError('depth', 'Groups cannot be nested deeper');
-        }
-        const spans = spansOf(all, tree);
-        const a = spans.get(targetId)!;
-        const b = spans.get(movedId)!;
-        const from = Math.min(dayNumber(a.start), dayNumber(b.start));
-        const to = Math.max(dayNumber(a.start) + a.days, dayNumber(b.start) + b.days);
-        const oldParent = tree.parent.get(movedId);
-        const group = await commit<Activity>('activity', 'create', newId(now()), {
-          planId,
-          name: `${target.name} & ${moved.name}`.slice(0, ACTIVITY_NAME_MAX),
-          start: addDays('1970-01-01', from),
-          days: to - from,
-          parentId: tree.parent.get(targetId) ?? null,
-          orderKey: await keyBefore(planId, target.orderKey),
-        });
-        await commit<Activity>('activity', 'update', targetId, { parentId: group.id });
-        await commit<Activity>('activity', 'update', movedId, {
-          parentId: group.id,
-          orderKey: await keyAfter(planId, target.orderKey, new Set([movedId])),
-        });
-        await removeEmptied(planId, oldParent);
-        await reschedule(planId);
-        return liveActivity(group.id);
       }),
 
     moveToGroup: (id, parentId) =>
@@ -1048,8 +998,8 @@ export function createRepo(db: TodonessDB, opts: { now?: () => number } = {}): R
         let orderKey: string;
         if (parentId !== null) {
           const parent = await liveActivity(parentId);
-          if (parent.planId !== planId || !isGroup(tree, parentId)) {
-            throw new RepoError('invalid', 'Not a group of this plan');
+          if (parent.planId !== planId) {
+            throw new RepoError('invalid', 'Not an activity of this plan');
           }
           if (isInside(tree, parentId, id)) {
             throw new RepoError('loop', 'A group cannot go into itself');
@@ -1059,8 +1009,8 @@ export function createRepo(db: TodonessDB, opts: { now?: () => number } = {}): R
           }
           if (oldParent === parentId) return activity;
           // After its last child.
-          const siblings = tree.children.get(parentId)!.filter((c) => c !== id);
-          const last = all.filter((a) => siblings.includes(a.id)).at(-1)!;
+          const siblings = (tree.children.get(parentId) ?? []).filter((c) => c !== id);
+          const last = all.filter((a) => siblings.includes(a.id)).at(-1) ?? parent;
           orderKey = await keyAfter(planId, last.orderKey, new Set([id]));
         } else {
           if (oldParent === undefined) {
@@ -1072,7 +1022,6 @@ export function createRepo(db: TodonessDB, opts: { now?: () => number } = {}): R
           orderKey = await keyAfter(planId, old.orderKey, new Set([id]));
         }
         await commit<Activity>('activity', 'update', id, { parentId, orderKey });
-        await removeEmptied(planId, oldParent);
         await reschedule(planId);
         return liveActivity(id);
       }),
@@ -1296,7 +1245,11 @@ export function createRepo(db: TodonessDB, opts: { now?: () => number } = {}): R
         const plans = snapshot.plans ?? []; // missing in a copy kept before the Plan module
         const planIds = new Set(plans.map((p) => p.id));
         for (const p of plans) {
-          await put<Plan>('plan', p.id, { name: p.name, orderKey: p.orderKey });
+          await put<Plan>('plan', p.id, {
+            name: p.name,
+            orderKey: p.orderKey,
+            isPublic: p.isPublic ?? false, // missing in a copy kept before public plans
+          });
         }
         for (const a of snapshot.activities ?? []) {
           if (!planIds.has(a.planId)) continue;

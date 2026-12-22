@@ -1,4 +1,7 @@
-/** Attachments on tasks (docs/v1/PRD.md section 4.5), notes and events (docs/attachments). */
+/**
+ * Attachments on tasks (docs/v1/PRD.md section 4.5), notes and events (docs/attachments) and
+ * activities (docs/planner-improvements).
+ */
 import type Database from 'better-sqlite3';
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
@@ -58,12 +61,12 @@ export function todoAccess(
   return { access: visible ? 'reader' : 'none', deleted, ownerId: row.user_id };
 }
 
-export type ParentKind = 'todos' | 'notes' | 'events';
+export type ParentKind = 'todos' | 'notes' | 'events' | 'activities';
 
-/** Notes and events: the owner only (docs/attachments FR-252). */
+/** Notes, events and activities: the owner only (docs/attachments FR-252). */
 function ownedAccess(
   db: Database.Database,
-  table: 'notes' | 'events',
+  table: 'notes' | 'events' | 'activities',
   id: string,
   userId: string,
 ): TodoAccess | undefined {
@@ -84,16 +87,17 @@ function parentAccess(
   id: string,
   userId: string,
 ): TodoAccess | undefined {
-  return kind === 'todos'
-    ? todoAccess(db, id, userId)
-    : ownedAccess(db, kind === 'notes' ? 'notes' : 'events', id, userId);
+  return kind === 'todos' ? todoAccess(db, id, userId) : ownedAccess(db, kind, id, userId);
 }
 
-const PARENT_COLUMN: Record<ParentKind, 'todo_id' | 'note_id' | 'event_id'> = {
+const KINDS = ['todos', 'notes', 'events', 'activities'] as const;
+
+const PARENT_COLUMN = {
   todos: 'todo_id',
   notes: 'note_id',
   events: 'event_id',
-};
+  activities: 'activity_id',
+} as const satisfies Record<ParentKind, string>;
 
 interface AttachmentRow {
   id: string;
@@ -101,6 +105,7 @@ interface AttachmentRow {
   todo_id: string | null;
   note_id: string | null;
   event_id: string | null;
+  activity_id: string | null;
   name: string;
   size: number;
   content_type: string;
@@ -147,13 +152,13 @@ function contentDisposition(name: string): string {
 export function attachmentRoutes({ db, config, now }: Deps) {
   const app = new Hono<AppEnv>();
   const auth = requireAuth(db, now);
-  for (const kind of ['todos', 'notes', 'events'] as const) app.use(`/${kind}/*`, auth);
+  for (const kind of KINDS) app.use(`/${kind}/*`, auth);
   app.use('/attachments/*', auth);
 
   const getRow = (id: string) =>
     db.prepare('SELECT * FROM attachments WHERE id = ?').get(id) as AttachmentRow | undefined;
 
-  for (const kind of ['todos', 'notes', 'events'] as const) {
+  for (const kind of KINDS) {
     const column = PARENT_COLUMN[kind];
     const listOf = db.prepare(
       `SELECT * FROM attachments WHERE ${column} = ? ORDER BY created_at, rowid`,
@@ -215,6 +220,7 @@ export function attachmentRoutes({ db, config, now }: Deps) {
         todo_id: null,
         note_id: null,
         event_id: null,
+        activity_id: null,
         name,
         size,
         content_type: cleanContentType(c.req.header('content-type')),
@@ -237,7 +243,8 @@ export function attachmentRoutes({ db, config, now }: Deps) {
   function accessOfRow(row: AttachmentRow, userId: string) {
     if (row.todo_id) return parentAccess(db, 'todos', row.todo_id, userId);
     if (row.note_id) return parentAccess(db, 'notes', row.note_id, userId);
-    return row.event_id ? parentAccess(db, 'events', row.event_id, userId) : undefined;
+    if (row.event_id) return parentAccess(db, 'events', row.event_id, userId);
+    return row.activity_id ? parentAccess(db, 'activities', row.activity_id, userId) : undefined;
   }
 
   /** The row and what the caller may do with it, or a ready 404. */

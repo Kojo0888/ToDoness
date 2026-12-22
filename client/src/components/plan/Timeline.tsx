@@ -35,7 +35,6 @@ import {
   arrowPath,
   arrowTip,
   blockBox,
-  dayWidth,
   dragResult,
   groupBox,
   headerUnits,
@@ -44,14 +43,15 @@ import {
   isOverdue,
   nudge,
   planRows,
+  scaleOf,
   timelineRange,
   unitSpans,
   weekShift,
   type DragKind,
-  type Scale,
   type Span,
   type Unit,
 } from '../../lib/timeline';
+import { ScrollBars } from '../common/ScrollBars';
 import { activityPath } from './ActivityPage';
 import { repo } from '../../app/container';
 import { t } from '../../app/strings';
@@ -59,7 +59,8 @@ import { t } from '../../app/strings';
 interface Props {
   activities: Activity[];
   nameMode: NameMode;
-  scale: Scale;
+  /** The zoom: the width of one day in pixels (FR-270). */
+  dayWidth: number;
   /** Done activities get no row, block or arrows (FR-162). */
   hideDone: boolean;
   /** Groups drawn as one row (FR-180, FR-181). */
@@ -74,14 +75,15 @@ interface Props {
    * result, or to `undefined` when it was refused (the page then shows why).
    */
   change: <T>(run: () => Promise<T>) => Promise<T | undefined>;
+  /** Another user's public plan (FR-266): to look at only; no details, drags or changes. */
+  readOnly?: boolean;
 }
 
 /**
- * What releasing a block's middle over another row does (FR-176): group it with an
- * activity, add it to a group, take it out of its group, or nothing (with the reason).
+ * What releasing a block's middle over another row does (FR-176, FR-267): put it into that
+ * activity or group, take it out of its group, or nothing (with the reason).
  */
 type GroupDrop =
-  | { kind: 'wrap'; target: string }
   | { kind: 'join'; target: string }
   | { kind: 'out'; from: string }
   | { kind: 'none'; message: string };
@@ -108,8 +110,15 @@ interface Drag {
   settling: boolean;
 }
 
+/** The grid is never narrower than this many pixels. */
+const GRID_MIN = 1200;
+
 /** Narrower than this, a block shows no grip marks and its name goes after it. */
 const NARROW_BLOCK = 48;
+/** What a collapsed section's block needs beside its title (arrow, count, braces), and a
+ * generous width of one bold letter. */
+const GROUP_PADDING = 96;
+const LETTER_WIDTH = 9;
 
 const sameSpan = (a: Span, b: Span) => a.start === b.start && a.days === b.days;
 
@@ -126,7 +135,7 @@ const sameSpan = (a: Span, b: Span) => a.start === b.start && a.days === b.days;
 export function Timeline({
   activities,
   nameMode,
-  scale,
+  dayWidth: w,
   hideDone,
   collapsed,
   onToggleGroup,
@@ -135,6 +144,7 @@ export function Timeline({
   onSelect,
   onDelete,
   change,
+  readOnly = false,
 }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
@@ -147,7 +157,7 @@ export function Timeline({
   /** A second click on the same block soon after the first: done / not done (FR-154); for a
    * group it opens or closes it instead (FR-184). */
   const [doubleTap] = useState(() => createDoubleTap());
-  const w = dayWidth(scale);
+  const scale = scaleOf(w);
 
   // The groups and the links do not depend on the days, so they are worked out once per
   // saved state and not on every pointer move of a drag.
@@ -202,7 +212,8 @@ export function Timeline({
   const range = timelineRange(
     rows.map((r) => saved.get(r.id)!),
     today,
-    scale,
+    w,
+    Math.ceil(GRID_MIN / w), // zoomed out, the grid still fills a wide screen
   );
   const gridWidth = range.days * w;
   const rowsHeight = (rows.length + 1) * ROW_HEIGHT;
@@ -306,7 +317,7 @@ export function Timeline({
     if (depthOf(tree, target) + heightOf(tree, id) > GROUP_DEPTH_MAX) {
       return { kind: 'none', message: t.plan.tooDeep };
     }
-    return group(target) ? { kind: 'join', target } : { kind: 'wrap', target };
+    return { kind: 'join', target };
   }
 
   function moveDrag(e: React.PointerEvent) {
@@ -371,8 +382,6 @@ export function Timeline({
     }
     if (groupTo) {
       setDrag(null);
-      if (groupTo.kind === 'wrap')
-        return void change(() => repo.groupActivities(groupTo.target, id));
       if (groupTo.kind === 'join') return void change(() => repo.moveToGroup(id, groupTo.target));
       if (groupTo.kind === 'out') return void change(() => repo.moveToGroup(id, null));
       return;
@@ -399,7 +408,8 @@ export function Timeline({
     setDrag((d) => (d?.settling ? d : null));
   }
 
-  const dragHandlers = (id: string, grip: Drag['grip']) => ({
+  const dragHandlers = (id: string, grip: Drag['grip']) => (readOnly ? {} : dragging(id, grip));
+  const dragging = (id: string, grip: Drag['grip']) => ({
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => startDrag(e, id, grip),
     onPointerMove: moveDrag,
     onPointerUp: endDrag,
@@ -424,11 +434,14 @@ export function Timeline({
     onSelect(id);
     if (doubleTap(id, at)) {
       if (isGroup(tree, id)) onToggleGroup(id);
-      else void change(() => repo.updateActivity(id, (now) => ({ done: !now.done })));
+      else if (!readOnly) {
+        void change(() => repo.updateActivity(id, (now) => ({ done: !now.done })));
+      }
     }
   }
 
   function onBlockKey(e: React.KeyboardEvent, id: string) {
+    if (readOnly) return;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       const step = e.key === 'ArrowLeft' ? -1 : 1;
@@ -447,7 +460,7 @@ export function Timeline({
 
   // ---- what to draw --------------------------------------------------------
 
-  const boxOf = new Map(rows.map((r) => [r.id, blockBox(spanOf(r.id), range, scale)]));
+  const boxOf = new Map(rows.map((r) => [r.id, blockBox(spanOf(r.id), range, w)]));
   const lastRowOf = new Map(boxes.map((b) => [b.id, b.last]));
   const broken = new Set(brokenLinks(shown, links).map((l) => `${l.from}>${l.to}`));
   // An arrow to or from a hidden activity would point at nothing (decision P19). One into a
@@ -489,9 +502,7 @@ export function Timeline({
   const todayIndex = daysBetween(range.first, today);
   const dragBox = drag ? boxOf.get(drag.id) : undefined;
   const dragRow = drag ? rowOf.get(drag.id) : undefined;
-  const dropTarget =
-    drag?.linkTo ??
-    (drag?.groupTo?.kind === 'wrap' || drag?.groupTo?.kind === 'join' ? drag.groupTo.target : null);
+  const dropTarget = drag?.linkTo ?? (drag?.groupTo?.kind === 'join' ? drag.groupTo.target : null);
 
   /** What releasing will do, for the line below the timeline. */
   function dropHint(): string {
@@ -504,8 +515,6 @@ export function Timeline({
     const g = drag.groupTo;
     if (!g) return '';
     switch (g.kind) {
-      case 'wrap':
-        return t.plan.groupWith(nameOf(g.target), nameOf(drag.id));
       case 'join':
         return t.plan.joinGroup(nameOf(drag.id), nameOf(g.target));
       case 'out':
@@ -538,340 +547,357 @@ export function Timeline({
       <span id="plan-block-help" className="sr-only">
         {t.plan.blockHelp}
       </span>
-      <div
-        className={`plan-timeline${drag?.linkTo || drag?.groupTo ? ' is-linking' : ''}${drag ? ' is-dragging' : ''}`}
-        data-names={nameMode}
-        data-scale={scale}
-        // The width of a day on this scale, for the grid lines and today's line (FR-157).
-        style={{ '--plan-day': `${w}px` } as CSSProperties}
-        ref={scroller}
-        role="group"
-        aria-label={t.plan.timeline}
-      >
-        <div className="plan-canvas">
-          {/* The row's details button, and in the Column mode its name (FR-149, FR-140), as a
+      <div className="plan-frame">
+        <div
+          className={`plan-timeline${drag?.linkTo || drag?.groupTo ? ' is-linking' : ''}${drag ? ' is-dragging' : ''}`}
+          data-names={nameMode}
+          data-scale={scale}
+          // The width of a day on this scale, for the grid lines and today's line (FR-157).
+          style={{ '--plan-day': `${w}px` } as CSSProperties}
+          ref={scroller}
+          role="group"
+          aria-label={t.plan.timeline}
+        >
+          <div className="plan-canvas">
+            {/* The row's details button, and in the Column mode its name (FR-149, FR-140), as a
               tree (FR-185). */}
-          <div className={`plan-side${nameMode === 'column' ? ' plan-name-col' : ''}`}>
-            <div className="plan-name-head">
-              {nameMode === 'column' ? t.plan.activityColumn : ''}
-            </div>
-            {rows.map((r) => {
-              const a = byId.get(r.id)!;
-              const isG = r.kind !== 'leaf';
-              const done = isG ? allDone(r.id) : a.done;
-              const classes = ['plan-side-row', isG && 'is-group', done && 'is-done'];
-              return (
-                <div
-                  key={r.id}
-                  className={classes.filter(Boolean).join(' ')}
-                  style={
-                    nameMode === 'column'
-                      ? ({ '--plan-indent': r.depth } as CSSProperties)
-                      : undefined
-                  }
-                >
-                  <Link
-                    href={activityPath(planId, a.id)}
-                    className="icon-btn plan-details-btn"
-                    aria-label={t.plan.details(a.name)}
-                    title={t.plan.details(a.name)}
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      width="18"
-                      height="18"
-                      aria-hidden="true"
-                      focusable="false"
-                    >
-                      <path
-                        d="M5 7h14M5 12h14M5 17h9"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                  </Link>
-                  {nameMode === 'column' && (
-                    <>
-                      <span className="plan-indent" aria-hidden="true" />
-                      {isG ? chevron(r.id, 'plan-chev-side') : <span className="plan-chev-gap" />}
-                      <button
-                        type="button"
-                        className={`plan-name${a.id === selectedId ? ' is-selected' : ''}`}
-                        data-activity-id={a.id}
-                        title={a.name}
-                        onClick={() => choose(a.id)}
-                      >
-                        {done && !isG && <span aria-hidden="true">✓ </span>}
-                        {a.name}
-                      </button>
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="plan-grid" style={{ width: gridWidth }}>
-            <TimelineHeader first={range.first} days={range.days} today={today} scale={scale} />
-
-            <div
-              className={`plan-rows${drag?.groupTo?.kind === 'out' ? ' is-drop-target' : ''}`}
-              ref={rowsRef}
-              // Weekends are one repeating background, shifted to the grid's first day.
-              style={
-                {
-                  height: rowsHeight,
-                  '--plan-week-shift': `${-weekShift(range.first) * w}px`,
-                } as CSSProperties
-              }
-              onClick={(e) => {
-                // A click on the empty grid lets go of what was selected.
-                if (e.target !== e.currentTarget || suppressClick.current) return;
-                onSelect(null);
-              }}
-            >
-              {scale !== 'day' && <UnitLines first={range.first} days={range.days} scale={scale} />}
-              <div className="plan-today" style={{ left: todayIndex * w }} />
-
-              {/* Expanded groups: a light box from the header row to the last child (FR-179),
-                  outer ones first so that inner ones are drawn above them. */}
-              {boxes.map((b) => {
-                const a = byId.get(b.id)!;
-                const span = spanOf(b.id);
-                const end = endDay(span.start, span.days);
-                const lv = leaves(b.id);
-                const doneCount = lv.filter((l) => l.done).length;
-                const geo = groupBox(boxOf.get(b.id)!, b.first, b.last, b.levels);
-                const classes = [
-                  'plan-group-box',
-                  `level-${Math.min(b.depth, 3)}`,
-                  b.id === selectedId && 'is-selected',
-                  b.id === drag?.id && 'is-dragged',
-                  b.id === dropTarget && 'is-link-target',
-                ];
-                return (
-                  <div
-                    key={b.id}
-                    className={classes.filter(Boolean).join(' ')}
-                    data-group-id={b.id}
-                    style={{ left: geo.left, width: geo.width, top: geo.top, height: geo.height }}
-                  >
-                    <div className="plan-group-top">
-                      {chevron(b.id, 'plan-chev-box')}
-                      <button
-                        type="button"
-                        className="plan-group-head"
-                        data-start={span.start}
-                        data-end={end}
-                        aria-label={t.plan.groupHead(
-                          a.name,
-                          formatDay(span.start),
-                          formatDay(end),
-                          doneCount,
-                          lv.length,
-                        )}
-                        aria-pressed={b.id === selectedId}
-                        aria-describedby="plan-block-help"
-                        title={`${a.name}: ${formatDay(span.start)} – ${formatDay(end)}`}
-                        onClick={(e) => clickBlock(b.id, e.timeStamp)}
-                        onKeyDown={(e) => onBlockKey(e, b.id)}
-                        {...dragHandlers(b.id, null)}
-                      >
-                        <span className="plan-group-name">{a.name}</span>
-                        <span className="plan-group-meta">
-                          {t.plan.groupMeta(
-                            formatDay(span.start),
-                            formatDay(end),
-                            doneCount,
-                            lv.length,
-                          )}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-
-              <svg className="plan-arrows" width={gridWidth} height={rowsHeight}>
-                {arrows.map((arrow) => (
-                  <g
-                    key={arrow.key}
-                    className={`plan-arrow${broken.has(arrow.key) ? ' is-broken' : ''}`}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={t.plan.arrow(nameOf(arrow.from), nameOf(arrow.to))}
-                    onClick={() => removeLink(arrow.from, arrow.to)}
-                    onKeyDown={(e) => {
-                      if (!['Enter', ' ', 'Delete', 'Backspace'].includes(e.key)) return;
-                      e.preventDefault();
-                      removeLink(arrow.from, arrow.to);
-                    }}
-                  >
-                    <path className="plan-arrow-hit" d={arrow.d} />
-                    <path className="plan-arrow-line" d={arrow.d} />
-                    <path className="plan-arrow-head" d={arrow.head} transform={arrow.turn} />
-                  </g>
-                ))}
-                {marks.map((m) => (
-                  <line
-                    key={m.id}
-                    className="plan-hidden-pred"
-                    data-activity-id={m.id}
-                    x1={m.x1}
-                    x2={m.x2}
-                    y1={m.y}
-                    y2={m.y}
-                  />
-                ))}
-                {(drag?.linkTo || drag?.groupTo) &&
-                  drag.pointer &&
-                  dragBox &&
-                  dragRow !== undefined && (
-                    <line
-                      className="plan-rubber"
-                      x1={
-                        dragBox.left +
-                        (drag.grip === 'end'
-                          ? dragBox.width
-                          : drag.grip === 'start'
-                            ? 0
-                            : dragBox.width / 2)
-                      }
-                      y1={dragRow * ROW_HEIGHT + ROW_HEIGHT / 2}
-                      x2={drag.pointer.x}
-                      y2={drag.pointer.y}
-                    />
-                  )}
-              </svg>
-
-              {rows.map((r, row) => {
-                if (r.kind === 'open') return null; // drawn as its box
+            <div className={`plan-side${nameMode === 'column' ? ' plan-name-col' : ''}`}>
+              <div className="plan-name-head">
+                {nameMode === 'column' ? t.plan.activityColumn : ''}
+              </div>
+              {rows.map((r) => {
                 const a = byId.get(r.id)!;
-                const isG = r.kind === 'closed';
-                const span = spanOf(r.id);
-                const box = boxOf.get(r.id)!;
-                // Too narrow for its name (coarse scales): the name goes after the block.
-                const narrow = box.width < NARROW_BLOCK;
-                const nameOn = nameMode === 'on' && !narrow;
-                const nameAfter = nameMode === 'after' || (nameMode === 'on' && narrow);
-                const end = endDay(span.start, span.days);
-                const lv = isG ? leaves(r.id) : [a];
-                const doneCount = lv.filter((l) => l.done).length;
-                const done = doneCount === lv.length;
-                // Ended before today and not done: red (FR-161).
-                const overdue = isOverdue(span, done, today);
-                const state = done ? 'done' : overdue ? 'overdue' : 'open';
-                const style: CSSProperties = {
-                  left: box.left,
-                  width: box.width,
-                  top: row * ROW_HEIGHT,
-                };
-                const classes = [
-                  'plan-bar',
-                  isG && 'is-group',
-                  narrow && 'is-narrow',
-                  a.id === selectedId && 'is-selected',
-                  a.id === drag?.id && 'is-dragged',
-                  a.id === dropTarget && 'is-link-target',
-                  done && 'is-done',
-                  overdue && 'is-overdue',
-                ];
+                const isG = r.kind !== 'leaf';
+                const done = isG ? allDone(r.id) : a.done;
+                const classes = ['plan-side-row', isG && 'is-group', done && 'is-done'];
                 return (
                   <div
-                    key={a.id}
+                    key={r.id}
                     className={classes.filter(Boolean).join(' ')}
-                    style={style}
-                    data-activity-id={a.id}
-                    data-parent-id={tree.parent.get(a.id)}
+                    style={
+                      nameMode === 'column'
+                        ? ({ '--plan-indent': r.depth } as CSSProperties)
+                        : undefined
+                    }
                   >
-                    <button
-                      type="button"
-                      className="plan-block"
-                      data-start={span.start}
-                      data-end={end}
-                      aria-label={
-                        isG
-                          ? t.plan.groupBlock(
-                              a.name,
-                              lv.length,
-                              formatDay(span.start),
-                              formatDay(end),
-                              state,
-                            )
-                          : t.plan.block(a.name, formatDay(span.start), formatDay(end), state)
-                      }
-                      aria-pressed={a.id === selectedId}
-                      aria-describedby="plan-block-help"
-                      title={`${a.name}: ${formatDay(span.start)} – ${formatDay(end)}`}
-                      onClick={(e) => clickBlock(a.id, e.timeStamp)}
-                      onKeyDown={(e) => onBlockKey(e, a.id)}
-                      {...dragHandlers(a.id, null)}
-                    >
-                      {nameOn && (
-                        <span className="plan-block-name">
+                    {!readOnly && (
+                      <Link
+                        href={activityPath(planId, a.id)}
+                        className="icon-btn plan-details-btn"
+                        aria-label={t.plan.details(a.name)}
+                        title={t.plan.details(a.name)}
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          width="18"
+                          height="18"
+                          aria-hidden="true"
+                          focusable="false"
+                        >
+                          <path
+                            d="M5 7h14M5 12h14M5 17h9"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                      </Link>
+                    )}
+                    {nameMode === 'column' && (
+                      <>
+                        <span className="plan-indent" aria-hidden="true" />
+                        {isG ? chevron(r.id, 'plan-chev-side') : <span className="plan-chev-gap" />}
+                        <button
+                          type="button"
+                          className={`plan-name${a.id === selectedId ? ' is-selected' : ''}`}
+                          data-activity-id={a.id}
+                          title={a.name}
+                          onClick={() => choose(a.id)}
+                        >
                           {done && !isG && <span aria-hidden="true">✓ </span>}
                           {a.name}
-                        </span>
-                      )}
-                      {isG && (
-                        <>
-                          <span className="plan-group-count" title={t.plan.groupCount(lv.length)}>
-                            {lv.length}
-                          </span>
-                          <span
-                            className="plan-group-progress"
-                            aria-hidden="true"
-                            style={{ width: `${Math.round((100 * doneCount) / lv.length)}%` }}
-                          />
-                        </>
-                      )}
-                    </button>
-                    {/* The two ends: dragged along the row they move the activity or change
-                        its duration, dropped on another block they link the two. Mouse and
-                        touch only: the keyboard uses the block itself (arrow keys) and the
-                        details page, so they are not tab stops. A collapsed group shows { }
-                        instead of the grips; its end only links (FR-180, FR-182). */}
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      className="plan-handle plan-handle-start"
-                      aria-label={t.plan.moveHandle(a.name)}
-                      {...dragHandlers(a.id, 'start')}
-                    >
-                      {isG && (
-                        <span className="plan-brace" aria-hidden="true">
-                          {'{'}
-                        </span>
-                      )}
-                    </button>
-                    {isG && chevron(a.id, 'plan-chev-bar')}
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      className="plan-handle plan-handle-end"
-                      aria-label={isG ? t.plan.linkHandle(a.name) : t.plan.endHandle(a.name)}
-                      {...dragHandlers(a.id, 'end')}
-                    >
-                      {isG && (
-                        <span className="plan-brace" aria-hidden="true">
-                          {'}'}
-                        </span>
-                      )}
-                    </button>
-                    {nameAfter && (
-                      <span className="plan-after-name">
-                        {done && !isG && <span aria-hidden="true">✓ </span>}
-                        {a.name}
-                      </span>
+                        </button>
+                      </>
                     )}
                   </div>
                 );
               })}
             </div>
+
+            <div className="plan-grid" style={{ width: gridWidth }}>
+              <TimelineHeader first={range.first} days={range.days} today={today} dayWidth={w} />
+
+              <div
+                className={`plan-rows${drag?.groupTo?.kind === 'out' ? ' is-drop-target' : ''}`}
+                ref={rowsRef}
+                // Weekends are one repeating background, shifted to the grid's first day.
+                style={
+                  {
+                    height: rowsHeight,
+                    '--plan-week-shift': `${-weekShift(range.first) * w}px`,
+                  } as CSSProperties
+                }
+                onClick={(e) => {
+                  // A click on the empty grid lets go of what was selected.
+                  if (e.target !== e.currentTarget || suppressClick.current) return;
+                  onSelect(null);
+                }}
+              >
+                {scale !== 'day' && (
+                  <UnitLines first={range.first} days={range.days} dayWidth={w} />
+                )}
+                <div className="plan-today" style={{ left: todayIndex * w }} />
+
+                {/* Expanded groups: a light box from the header row to the last child (FR-179),
+                  outer ones first so that inner ones are drawn above them. */}
+                {boxes.map((b) => {
+                  const a = byId.get(b.id)!;
+                  const span = spanOf(b.id);
+                  const end = endDay(span.start, span.days);
+                  const lv = leaves(b.id);
+                  const doneCount = lv.filter((l) => l.done).length;
+                  const geo = groupBox(boxOf.get(b.id)!, b.first, b.last, b.levels);
+                  const classes = [
+                    'plan-group-box',
+                    `level-${Math.min(b.depth, 3)}`,
+                    b.id === selectedId && 'is-selected',
+                    b.id === drag?.id && 'is-dragged',
+                    b.id === dropTarget && 'is-link-target',
+                  ];
+                  return (
+                    <div
+                      key={b.id}
+                      className={classes.filter(Boolean).join(' ')}
+                      data-group-id={b.id}
+                      style={{ left: geo.left, width: geo.width, top: geo.top, height: geo.height }}
+                    >
+                      <div className="plan-group-top">
+                        {chevron(b.id, 'plan-chev-box')}
+                        <button
+                          type="button"
+                          className="plan-group-head"
+                          data-start={span.start}
+                          data-end={end}
+                          aria-label={t.plan.groupHead(
+                            a.name,
+                            formatDay(span.start),
+                            formatDay(end),
+                            doneCount,
+                            lv.length,
+                          )}
+                          aria-pressed={b.id === selectedId}
+                          aria-describedby={readOnly ? undefined : 'plan-block-help'}
+                          title={`${a.name}: ${formatDay(span.start)} – ${formatDay(end)}`}
+                          onClick={(e) => clickBlock(b.id, e.timeStamp)}
+                          onKeyDown={(e) => onBlockKey(e, b.id)}
+                          {...dragHandlers(b.id, null)}
+                        >
+                          <span className="plan-group-name">{a.name}</span>
+                          <span className="plan-group-meta">
+                            {t.plan.groupMeta(
+                              formatDay(span.start),
+                              formatDay(end),
+                              doneCount,
+                              lv.length,
+                            )}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                <svg className="plan-arrows" width={gridWidth} height={rowsHeight}>
+                  {arrows.map((arrow) => (
+                    <g
+                      key={arrow.key}
+                      className={`plan-arrow${broken.has(arrow.key) ? ' is-broken' : ''}`}
+                      role={readOnly ? undefined : 'button'}
+                      tabIndex={readOnly ? undefined : 0}
+                      aria-label={
+                        readOnly ? undefined : t.plan.arrow(nameOf(arrow.from), nameOf(arrow.to))
+                      }
+                      onClick={readOnly ? undefined : () => removeLink(arrow.from, arrow.to)}
+                      onKeyDown={(e) => {
+                        if (readOnly) return;
+                        if (!['Enter', ' ', 'Delete', 'Backspace'].includes(e.key)) return;
+                        e.preventDefault();
+                        removeLink(arrow.from, arrow.to);
+                      }}
+                    >
+                      <path className="plan-arrow-hit" d={arrow.d} />
+                      <path className="plan-arrow-line" d={arrow.d} />
+                      <path className="plan-arrow-head" d={arrow.head} transform={arrow.turn} />
+                    </g>
+                  ))}
+                  {marks.map((m) => (
+                    <line
+                      key={m.id}
+                      className="plan-hidden-pred"
+                      data-activity-id={m.id}
+                      x1={m.x1}
+                      x2={m.x2}
+                      y1={m.y}
+                      y2={m.y}
+                    />
+                  ))}
+                  {(drag?.linkTo || drag?.groupTo) &&
+                    drag.pointer &&
+                    dragBox &&
+                    dragRow !== undefined && (
+                      <line
+                        className="plan-rubber"
+                        x1={
+                          dragBox.left +
+                          (drag.grip === 'end'
+                            ? dragBox.width
+                            : drag.grip === 'start'
+                              ? 0
+                              : dragBox.width / 2)
+                        }
+                        y1={dragRow * ROW_HEIGHT + ROW_HEIGHT / 2}
+                        x2={drag.pointer.x}
+                        y2={drag.pointer.y}
+                      />
+                    )}
+                </svg>
+
+                {rows.map((r, row) => {
+                  if (r.kind === 'open') return null; // drawn as its box
+                  const a = byId.get(r.id)!;
+                  const isG = r.kind === 'closed';
+                  const span = spanOf(r.id);
+                  const box = boxOf.get(r.id)!;
+                  // Too narrow for its name (coarse scales): the name goes after the block.
+                  const narrow = box.width < NARROW_BLOCK;
+                  // A section's title is never cut off: too long for its block, it goes after it.
+                  const cramped =
+                    narrow || (isG && box.width < GROUP_PADDING + a.name.length * LETTER_WIDTH);
+                  const nameOn = nameMode === 'on' && !cramped;
+                  const nameAfter = nameMode === 'after' || (nameMode === 'on' && cramped);
+                  const end = endDay(span.start, span.days);
+                  const lv = isG ? leaves(r.id) : [a];
+                  const doneCount = lv.filter((l) => l.done).length;
+                  const done = doneCount === lv.length;
+                  // Ended before today and not done: red (FR-161).
+                  const overdue = isOverdue(span, done, today);
+                  const state = done ? 'done' : overdue ? 'overdue' : 'open';
+                  const style: CSSProperties = {
+                    left: box.left,
+                    width: box.width,
+                    top: row * ROW_HEIGHT,
+                  };
+                  const classes = [
+                    'plan-bar',
+                    isG && 'is-group',
+                    narrow && 'is-narrow',
+                    a.id === selectedId && 'is-selected',
+                    a.id === drag?.id && 'is-dragged',
+                    a.id === dropTarget && 'is-link-target',
+                    done && 'is-done',
+                    overdue && 'is-overdue',
+                  ];
+                  return (
+                    <div
+                      key={a.id}
+                      className={classes.filter(Boolean).join(' ')}
+                      style={style}
+                      data-activity-id={a.id}
+                      data-parent-id={tree.parent.get(a.id)}
+                    >
+                      <button
+                        type="button"
+                        className="plan-block"
+                        data-start={span.start}
+                        data-end={end}
+                        aria-label={
+                          isG
+                            ? t.plan.groupBlock(
+                                a.name,
+                                lv.length,
+                                formatDay(span.start),
+                                formatDay(end),
+                                state,
+                              )
+                            : t.plan.block(a.name, formatDay(span.start), formatDay(end), state)
+                        }
+                        aria-pressed={a.id === selectedId}
+                        aria-describedby={readOnly ? undefined : 'plan-block-help'}
+                        title={`${a.name}: ${formatDay(span.start)} – ${formatDay(end)}`}
+                        onClick={(e) => clickBlock(a.id, e.timeStamp)}
+                        onKeyDown={(e) => onBlockKey(e, a.id)}
+                        {...dragHandlers(a.id, null)}
+                      >
+                        {nameOn && (
+                          <span className="plan-block-name">
+                            {done && !isG && <span aria-hidden="true">✓ </span>}
+                            {a.name}
+                          </span>
+                        )}
+                        {isG && (
+                          <>
+                            <span className="plan-group-count" title={t.plan.groupCount(lv.length)}>
+                              {lv.length}
+                            </span>
+                            <span
+                              className="plan-group-progress"
+                              aria-hidden="true"
+                              style={{ width: `${Math.round((100 * doneCount) / lv.length)}%` }}
+                            />
+                          </>
+                        )}
+                      </button>
+                      {/* The two ends: dragged along the row they move the activity or change
+                        its duration, dropped on another block they link the two. Mouse and
+                        touch only: the keyboard uses the block itself (arrow keys) and the
+                        details page, so they are not tab stops. A collapsed group shows { }
+                        instead of the grips; its end only links (FR-180, FR-182). */}
+                      {!readOnly && (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          className="plan-handle plan-handle-start"
+                          aria-label={t.plan.moveHandle(a.name)}
+                          {...dragHandlers(a.id, 'start')}
+                        >
+                          {isG && (
+                            <span className="plan-brace" aria-hidden="true">
+                              {'{'}
+                            </span>
+                          )}
+                        </button>
+                      )}
+                      {isG && chevron(a.id, 'plan-chev-bar')}
+                      {!readOnly && (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          className="plan-handle plan-handle-end"
+                          aria-label={isG ? t.plan.linkHandle(a.name) : t.plan.endHandle(a.name)}
+                          {...dragHandlers(a.id, 'end')}
+                        >
+                          {isG && (
+                            <span className="plan-brace" aria-hidden="true">
+                              {'}'}
+                            </span>
+                          )}
+                        </button>
+                      )}
+                      {nameAfter && (
+                        <span className="plan-after-name">
+                          {done && !isG && <span aria-hidden="true">✓ </span>}
+                          {a.name}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
+        <ScrollBars target={scroller} />
       </div>
       {/* Below the chart, so that it cannot move the blocks while one is being linked. */}
       <p className="hint plan-linking" role="status">
@@ -918,15 +944,14 @@ const TimelineHeader = memo(function TimelineHeader({
   first,
   days,
   today,
-  scale,
+  dayWidth: w,
 }: {
   first: string;
   days: number;
   today: string;
-  scale: Scale;
+  dayWidth: number;
 }) {
-  const w = dayWidth(scale);
-  const [top, bottom] = headerUnits(scale);
+  const [top, bottom] = headerUnits(scaleOf(w));
   const range = { first, days };
   const todayIndex = daysBetween(first, today);
   return (
@@ -974,16 +999,15 @@ const TimelineHeader = memo(function TimelineHeader({
 const UnitLines = memo(function UnitLines({
   first,
   days,
-  scale,
+  dayWidth: w,
 }: {
   first: string;
   days: number;
-  scale: Scale;
+  dayWidth: number;
 }) {
-  const w = dayWidth(scale);
   return (
     <>
-      {unitSpans({ first, days }, headerUnits(scale)[1])
+      {unitSpans({ first, days }, headerUnits(scaleOf(w))[1])
         .slice(1)
         .map((u) => (
           <div key={u.start} className="plan-unit-line" style={{ left: u.index * w }} />

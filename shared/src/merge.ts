@@ -64,7 +64,7 @@ const NOTE_DEFAULTS = {
   deletedAt: null,
 } as const satisfies Partial<Note>;
 
-const PLAN_DEFAULTS = { deletedAt: null } as const satisfies Partial<Plan>;
+const PLAN_DEFAULTS = { isPublic: false, deletedAt: null } as const satisfies Partial<Plan>;
 
 const ACTIVITY_DEFAULTS = {
   days: 1,

@@ -121,7 +121,7 @@ function uploaded(copy: RecoverySnapshot): Map<string, string> {
     const listId = n.listId != null && noteLists.has(n.listId) ? n.listId : null;
     add(`note:${n.id}`, [listId, n.text, n.orderKey, n.isPublic]);
   }
-  for (const p of copy.plans ?? []) add(`plan:${p.id}`, [p.name, p.orderKey]);
+  for (const p of copy.plans ?? []) add(`plan:${p.id}`, [p.name, p.orderKey, p.isPublic ?? false]);
   const planIds = new Set((copy.plans ?? []).map((p) => p.id));
   for (const a of copy.activities ?? []) {
     if (!planIds.has(a.planId)) continue;

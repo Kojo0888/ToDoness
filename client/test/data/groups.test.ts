@@ -2,9 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, formatHlc, localDay, planTree, spansOf } from '@todoness/shared';
 import { diffActivities } from '../../src/lib/planUndo';
-import { RepoError } from '../../src/data/repo';
 import { getActivities } from '../../src/data/queries';
-import { expectValidOutbox, fakeNow, T0, testRepo } from '../helpers/db';
+import { fakeNow, T0, testRepo } from '../helpers/db';
 
 const TODAY = localDay(T0);
 const day = (offset: number) => addDays(TODAY, offset);
@@ -35,35 +34,24 @@ async function setup() {
     return t.repo.updateActivity(a.id, { start: day(offset), days });
   };
   const span = async (name: string) => spansOf(await acts()).get((await byName(name)).id);
-  return { ...t, now, plan, acts, byName, rows, add, span };
+  /** A section "X & Y" (added after the others) holding the two. */
+  const group = async (x: string, y: string) => {
+    const a = await byName(x);
+    const section = await add(`${x} & ${y}`, 0, 1);
+    await t.repo.moveToGroup(a.id, section.id);
+    await t.repo.moveToGroup((await byName(y)).id, section.id);
+    return (await acts()).find((r) => r.id === section.id)!;
+  };
+  return { ...t, now, plan, acts, byName, rows, add, span, group };
 }
 
 describe('groups – repo (FR-174 – FR-178)', () => {
-  it('dropping one activity on another makes a new group in the target’s place', async () => {
-    const s = await setup();
-    const a = await s.add('Pages', 0, 3);
-    const b = await s.add('Forms', 2, 2);
-    await s.add('Tests', 6, 1);
-    const g = await s.repo.groupActivities(a.id, b.id);
-    expect(g.name).toBe('Pages & Forms');
-    expect(await s.rows()).toEqual([
-      'Pages & Forms',
-      'Pages<Pages & Forms',
-      'Forms<Pages & Forms',
-      'Tests',
-    ]);
-    // Its stored dates are its children's (FR-188).
-    expect(g).toMatchObject({ start: day(0), days: 4 });
-    expect(await s.span('Pages & Forms')).toEqual({ start: day(0), days: 4 });
-    await expectValidOutbox(s.db);
-  });
-
   it('adds an activity to a group as its last child, and takes it out again', async () => {
     const s = await setup();
-    const a = await s.add('A', 0, 1);
-    const b = await s.add('B', 1, 1);
+    await s.add('A', 0, 1);
+    await s.add('B', 1, 1);
     const c = await s.add('C', 9, 1);
-    const g = await s.repo.groupActivities(a.id, b.id);
+    const g = await s.group('A', 'B');
     await s.repo.moveToGroup(c.id, g.id);
     expect(await s.rows()).toEqual(['A & B', 'A<A & B', 'B<A & B', 'C<A & B']);
     expect(await s.byName('A & B')).toMatchObject({ start: day(0), days: 10 });
@@ -72,17 +60,17 @@ describe('groups – repo (FR-174 – FR-178)', () => {
     expect(await s.byName('A & B')).toMatchObject({ start: day(0), days: 2 });
   });
 
-  it('removes a group that the change left empty (FR-178)', async () => {
+  it('keeps a section that the change left empty, as an activity (FR-268)', async () => {
     const s = await setup();
     const a = await s.add('A', 0, 1);
     const b = await s.add('B', 1, 1);
-    const g = await s.repo.groupActivities(a.id, b.id);
+    const g = await s.group('A', 'B');
     await s.repo.moveToGroup(a.id, null);
     expect(await s.rows()).toEqual(['A & B', 'B<A & B', 'A']);
     await s.repo.moveToGroup(b.id, null);
-    // Each one taken out lands right after its old group.
-    expect(await s.rows()).toEqual(['B', 'A']);
-    expect((await s.acts()).some((x) => x.id === g.id)).toBe(false);
+    // Each one taken out lands right after its old section.
+    expect(await s.rows()).toEqual(['A & B', 'B', 'A']);
+    expect((await s.acts()).some((x) => x.id === g.id)).toBe(true);
   });
 
   it('nests groups, up to four levels', async () => {
@@ -92,21 +80,19 @@ describe('groups – repo (FR-174 – FR-178)', () => {
     const c = await s.add('C', 2, 1);
     const d = await s.add('D', 3, 1);
     const e = await s.add('E', 4, 1);
-    const g1 = await s.repo.groupActivities(a.id, b.id); // level 1: g1; A, B at 2
-    const g2 = await s.repo.groupActivities(a.id, c.id); // g2 at 2; A, C at 3
-    await s.repo.groupActivities(a.id, d.id); // g3 at 3; A, D at 4
-    expect((await s.byName('A')).parentId).not.toBe(g1.id);
-    await expect(s.repo.groupActivities(a.id, e.id)).rejects.toMatchObject({ code: 'depth' });
+    await s.repo.moveToGroup(b.id, a.id);
+    await s.repo.moveToGroup(c.id, b.id);
+    await s.repo.moveToGroup(d.id, c.id); // A, B, C, D on levels 1 to 4
+    await expect(s.repo.moveToGroup(e.id, d.id)).rejects.toMatchObject({ code: 'depth' });
     // A group cannot go into itself.
-    await expect(s.repo.moveToGroup(g1.id, g2.id)).rejects.toMatchObject({ code: 'loop' });
-    await expect(s.repo.groupActivities(a.id, g1.id)).rejects.toBeInstanceOf(RepoError);
+    await expect(s.repo.moveToGroup(a.id, c.id)).rejects.toMatchObject({ code: 'loop' });
   });
 
   it('moving a group moves every activity in it; its duration cannot be set (FR-175, FR-182)', async () => {
     const s = await setup();
-    const a = await s.add('A', 0, 2);
-    const b = await s.add('B', 3, 1);
-    const g = await s.repo.groupActivities(a.id, b.id);
+    await s.add('A', 0, 2);
+    await s.add('B', 3, 1);
+    const g = await s.group('A', 'B');
     await s.repo.updateActivity(g.id, { start: day(5) });
     expect(await s.byName('A')).toMatchObject({ start: day(5), days: 2 });
     expect(await s.byName('B')).toMatchObject({ start: day(8), days: 1 });
@@ -119,8 +105,8 @@ describe('groups – repo (FR-174 – FR-178)', () => {
     const s = await setup();
     const x = await s.add('X', 0, 5);
     const a = await s.add('A', 6, 2);
-    const b = await s.add('B', 9, 1);
-    const g = await s.repo.groupActivities(a.id, b.id);
+    await s.add('B', 9, 1);
+    const g = await s.group('A', 'B');
     await s.repo.linkActivities(x.id, g.id);
     await s.repo.updateActivity(x.id, { days: 8 }); // X now ends on day 7
     expect(await s.byName('A')).toMatchObject({ start: day(8) });
@@ -134,7 +120,7 @@ describe('groups – repo (FR-174 – FR-178)', () => {
     const s = await setup();
     const a = await s.add('A', 0, 1);
     const b = await s.add('B', 1, 1);
-    const g = await s.repo.groupActivities(a.id, b.id);
+    const g = await s.group('A', 'B');
     // refused loudly, so no caller believes it worked
     await expect(s.repo.updateActivity(g.id, { done: true })).rejects.toMatchObject({
       code: 'invalid',
@@ -157,20 +143,20 @@ describe('groups – repo (FR-174 – FR-178)', () => {
     const a = await s.add('A', 0, 1);
     const b = await s.add('B', 1, 1);
     await s.add('C', 2, 1);
-    const g = await s.repo.groupActivities(a.id, b.id);
+    const g = await s.group('A', 'B');
     const children = await s.repo.ungroupActivity(g.id);
     expect(children.sort()).toEqual([a.id, b.id].sort());
-    expect(await s.rows()).toEqual(['A', 'B', 'C']);
+    expect(await s.rows()).toEqual(['C', 'A', 'B']);
     await s.repo.regroupActivity(g.id, children);
-    expect(await s.rows()).toEqual(['A & B', 'A<A & B', 'B<A & B', 'C']);
+    expect(await s.rows()).toEqual(['C', 'A & B', 'A<A & B', 'B<A & B']);
   });
 
   it('deleting a group deletes everything in it; restoring brings it all back (FR-186)', async () => {
     const s = await setup();
-    const a = await s.add('A', 0, 1);
-    const b = await s.add('B', 1, 1);
+    await s.add('A', 0, 1);
+    await s.add('B', 1, 1);
     const c = await s.add('C', 2, 1);
-    const g = await s.repo.groupActivities(a.id, b.id);
+    const g = await s.group('A', 'B');
     await s.repo.moveToGroup(c.id, g.id);
     await s.repo.deleteActivity(c.id); // deleted earlier on its own: stays deleted
     s.now.advance(10);
@@ -182,27 +168,27 @@ describe('groups – repo (FR-174 – FR-178)', () => {
 });
 
 describe('groups – deleting (review of PR 25)', () => {
-  it('deleting the last child removes the emptied group; restoring brings both back (FR-178)', async () => {
+  it('deleting the last child keeps the section, and restoring puts it back (FR-268)', async () => {
     const s = await setup();
     const a = await s.add('A', 0, 1);
     const b = await s.add('B', 1, 1);
     await s.add('C', 5, 1);
-    const g = await s.repo.groupActivities(a.id, b.id);
+    const g = await s.group('A', 'B');
     await s.repo.deleteActivity(a.id);
-    expect(await s.rows()).toEqual(['A & B', 'B<A & B', 'C']);
+    expect(await s.rows()).toEqual(['C', 'A & B', 'B<A & B']);
     await s.repo.deleteActivity(b.id);
-    expect(await s.rows()).toEqual(['C']);
-    expect((await s.db.activities.get(g.id))!.deletedAt).not.toBeNull();
+    expect(await s.rows()).toEqual(['C', 'A & B']);
+    expect((await s.db.activities.get(g.id))!.deletedAt).toBeNull();
     await s.repo.restoreActivity(b.id);
-    expect(await s.rows()).toEqual(['A & B', 'B<A & B', 'C']);
+    expect(await s.rows()).toEqual(['C', 'A & B', 'B<A & B']);
   });
 
   it('restoring a group does not bring back a child another device deleted on its own', async () => {
     const s = await setup();
-    const a = await s.add('A', 0, 1);
-    const b = await s.add('B', 1, 1);
+    await s.add('A', 0, 1);
+    await s.add('B', 1, 1);
     const c = await s.add('C', 2, 1);
-    const g = await s.repo.groupActivities(a.id, b.id);
+    const g = await s.group('A', 'B');
     await s.repo.moveToGroup(c.id, g.id);
     await s.repo.deleteActivity(g.id);
     // C's deletion as if it came from another device, even with a later clock.
@@ -215,34 +201,20 @@ describe('groups – deleting (review of PR 25)', () => {
 });
 
 describe('groups – undo (FR-187)', () => {
-  it('records parentId changes and the group a change created', async () => {
+  it('records parentId changes, and takes a drop onto an activity back', async () => {
     const s = await setup();
     const a = await s.add('A', 0, 1);
     const b = await s.add('B', 1, 1);
     const before = await s.acts();
-    const g = await s.repo.groupActivities(a.id, b.id);
+    await s.repo.moveToGroup(b.id, a.id);
     const did = diffActivities(before, await s.acts());
-    expect(did.find((c) => c.id === a.id)).toMatchObject({
+    expect(did.find((c) => c.id === b.id)).toMatchObject({
       before: { parentId: null },
-      after: { parentId: g.id },
+      after: { parentId: a.id },
     });
-    expect(did.find((c) => c.id === g.id)).toMatchObject({ created: true });
     await s.repo.revertActivities(did);
     expect(await s.rows()).toEqual(['A', 'B']);
-  });
-
-  it('restores a group the change removed', async () => {
-    const s = await setup();
-    const a = await s.add('A', 0, 1);
-    const b = await s.add('B', 1, 1);
-    const g = await s.repo.groupActivities(a.id, b.id);
-    await s.repo.moveToGroup(a.id, null);
-    const before = await s.acts();
-    await s.repo.moveToGroup(b.id, null); // empties and removes the group
-    const did = diffActivities(before, await s.acts());
-    expect(did.find((c) => c.id === g.id)).toMatchObject({ deleted: true });
-    await s.repo.revertActivities(did);
-    expect(await s.rows()).toEqual(['A & B', 'B<A & B', 'A']);
+    expect(await s.byName('A')).toMatchObject({ start: day(0), days: 1 });
   });
 
   it('a plain add or delete is not part of an undo point (FR-147 keeps its own Undo message)', async () => {

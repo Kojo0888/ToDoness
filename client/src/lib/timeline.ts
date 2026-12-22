@@ -19,15 +19,32 @@ export const DAY_WIDTH = 36;
 export const ROW_HEIGHT = 44;
 
 /**
- * How much time a column shows (docs/plan/PRD.md FR-157, decision P15). Each scale is a
- * width of one day in pixels; drags still move by whole days.
+ * How much time a column shows (docs/plan/PRD.md FR-157, decision P15). It follows from the
+ * zoom, the width of one day in pixels; drags still move by whole days.
  */
 export const SCALES = ['day', 'week', 'month', 'year'] as const;
 export type Scale = (typeof SCALES)[number];
 
-const DAY_WIDTHS: Record<Scale, number> = { day: DAY_WIDTH, week: 12, month: 4, year: 0.6 };
+/** The ends of the zoom slider (docs/planner-improvements FR-270). */
+export const DAY_WIDTH_MIN = 0.6;
+export const DAY_WIDTH_MAX = 72;
 
-export const dayWidth = (scale: Scale = 'day'): number => DAY_WIDTHS[scale];
+/** The columns that are still wide enough for their labels at this day width. */
+export const scaleOf = (dayWidth: number): Scale =>
+  dayWidth >= 18 ? 'day' : dayWidth >= 6 ? 'week' : dayWidth >= 1.5 ? 'month' : 'year';
+
+export const clampDayWidth = (width: number): number =>
+  Math.min(DAY_WIDTH_MAX, Math.max(DAY_WIDTH_MIN, width));
+
+/** The day width at a slider position 0 – 100: every step zooms by the same ratio. */
+export const widthAt = (position: number): number =>
+  Math.round(DAY_WIDTH_MIN * (DAY_WIDTH_MAX / DAY_WIDTH_MIN) ** (position / 100) * 100) / 100;
+
+export const positionOf = (width: number): number =>
+  Math.round(
+    (100 * Math.log(clampDayWidth(width) / DAY_WIDTH_MIN)) /
+      Math.log(DAY_WIDTH_MAX / DAY_WIDTH_MIN),
+  );
 
 /** A block is never drawn narrower than this, so it stays visible and grabbable. */
 export const MIN_BLOCK = 12;
@@ -125,7 +142,13 @@ export const isOverdue = (span: Span, done: boolean, today: string): boolean =>
  * All activities and today, with 3 spare days before and 14 after (room to drag into), and
  * never fewer than 35 days.
  */
-export function timelineRange(spans: readonly Span[], today: string, scale: Scale = 'day'): Range {
+export function timelineRange(
+  spans: readonly Span[],
+  today: string,
+  dayWidth = DAY_WIDTH,
+  minDays = 0,
+): Range {
+  const scale = scaleOf(dayWidth);
   const now = dayNumber(today);
   const earliest = Math.min(now, ...spans.map((s) => dayNumber(s.start)));
   const latest = Math.max(now, ...spans.map((s) => dayNumber(s.start) + s.days - 1));
@@ -133,7 +156,7 @@ export function timelineRange(spans: readonly Span[], today: string, scale: Scal
     const first = earliest - DAYS_BEFORE;
     return {
       first: addDays(today, first - now),
-      days: Math.max(DAYS_MIN, latest + DAYS_AFTER - first + 1),
+      days: Math.max(DAYS_MIN, minDays, latest + DAYS_AFTER - first + 1),
     };
   }
   // Coarser scales: whole units, spare room that fits the scale, a minimum number of units.
@@ -148,6 +171,7 @@ export function timelineRange(spans: readonly Span[], today: string, scale: Scal
   for (let i = unitSpans({ first, days: daysBetween(first, end) }, unit).length; i < pad.min; i++) {
     end = nextUnit(end, unit);
   }
+  while (daysBetween(first, end) < minDays) end = nextUnit(end, unit);
   return { first, days: daysBetween(first, end) };
 }
 
@@ -159,12 +183,7 @@ const COARSE: Record<Exclude<Scale, 'day'>, { before: number; after: number; min
 };
 
 /** A block reaches from the left edge of its start day to the right edge of its end day. */
-export function blockBox(
-  span: Span,
-  range: Range,
-  scale: Scale = 'day',
-): { left: number; width: number } {
-  const w = dayWidth(scale);
+export function blockBox(span: Span, range: Range, w = DAY_WIDTH): { left: number; width: number } {
   return {
     left: daysBetween(range.first, span.start) * w,
     width: Math.max(MIN_BLOCK, span.days * w),
@@ -172,8 +191,8 @@ export function blockBox(
 }
 
 /** The day under a horizontal position on the grid. */
-export const dayAtX = (range: Range, x: number, scale: Scale = 'day'): string =>
-  addDays(range.first, Math.floor(x / dayWidth(scale)));
+export const dayAtX = (range: Range, x: number, w = DAY_WIDTH): string =>
+  addDays(range.first, Math.floor(x / w));
 
 export type DragKind = 'move' | 'resize';
 

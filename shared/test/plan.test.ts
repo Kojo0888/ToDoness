@@ -90,7 +90,7 @@ describe('syncOpSchema – plans', () => {
   it('refuses a create without a name or order key, blank names and unknown fields', () => {
     expect(ok(planOp({ type: 'create', patch: { name: 'x' } }))).toBe(false);
     expect(ok(planOp({ type: 'create', patch: { orderKey: 'a0' } }))).toBe(false);
-    for (const patch of [{}, { name: '  ' }, { name: 'x'.repeat(201) }, { isPublic: true }]) {
+    for (const patch of [{}, { name: '  ' }, { name: 'x'.repeat(201) }, { isPublic: 1 }]) {
       expect(ok(planOp({ patch }))).toBe(false);
     }
     expect(ok(planOp({ patch: { userId: newId() } }))).toBe(false);

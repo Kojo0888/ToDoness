@@ -15,11 +15,12 @@ import {
   type PublicCalendarsResponse,
   type PublicListsResponse,
   type PublicNotesResponse,
+  type PublicPlansResponse,
   type PublicTodo,
 } from '@todoness/shared';
 import { requireAuth } from '../auth/middleware';
 import { applyPush } from '../sync/apply-ops';
-import { getEvent } from '../sync/rows';
+import { getActivity, getEvent } from '../sync/rows';
 import type { AppEnv } from '../http/types';
 
 /**
@@ -271,6 +272,48 @@ export function publicRoutes({ db, now }: { db: Database.Database; now: () => nu
               repeatUntil: e.repeatUntil,
               reminders: e.reminders,
               tz: e.tz,
+            },
+          ];
+        }),
+      })),
+    };
+    return jsonWithEtag(c, body);
+  });
+
+  /**
+   * The public plans of other users with their activities (FR-266). Read-only: there is no
+   * push for them.
+   */
+  app.get('/plans', (c) => {
+    const plans = db
+      .prepare(
+        `SELECT p.id, p.name, u.email AS owner_email
+           FROM plans p JOIN users u ON u.id = p.user_id
+          WHERE p.is_public = 1 AND p.deleted_at IS NULL AND p.user_id != ?
+          ORDER BY u.email COLLATE NOCASE, p.order_key, p.id`,
+      )
+      .all(c.get('user').id) as { id: string; name: string; owner_email: string }[];
+    const activityIds = db.prepare(
+      'SELECT id FROM activities WHERE plan_id = ? AND deleted_at IS NULL ORDER BY order_key, id',
+    );
+    const body: PublicPlansResponse = {
+      plans: plans.map((p) => ({
+        id: p.id,
+        name: p.name,
+        ownerEmail: p.owner_email,
+        activities: (activityIds.all(p.id) as { id: string }[]).flatMap(({ id }) => {
+          const a = getActivity(db, id)?.row;
+          if (!a) return [];
+          return [
+            {
+              id: a.id,
+              name: a.name,
+              start: a.start,
+              days: a.days,
+              dependsOn: a.dependsOn,
+              done: a.done,
+              parentId: a.parentId ?? null,
+              orderKey: a.orderKey,
             },
           ];
         }),

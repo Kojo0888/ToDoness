@@ -197,6 +197,7 @@ interface PlanDb {
   user_id: string;
   name: string;
   order_key: string;
+  is_public: number;
   field_hlc: string;
   created_at: number;
   updated_at: number;
@@ -212,6 +213,7 @@ export function getPlan(db: Database.Database, id: string): Owned<Plan> | undefi
       id: r.id,
       name: r.name,
       orderKey: r.order_key,
+      isPublic: r.is_public === 1,
       fieldHlc: JSON.parse(r.field_hlc),
       createdAt: r.created_at,
       updatedAt: r.updated_at,
@@ -222,12 +224,13 @@ export function getPlan(db: Database.Database, id: string): Owned<Plan> | undefi
 
 export function savePlan(db: Database.Database, userId: string, p: Plan): void {
   db.prepare(
-    `INSERT INTO plans (id, user_id, name, order_key, field_hlc, created_at, updated_at, deleted_at)
-     VALUES (@id, @userId, @name, @orderKey, @fieldHlc, @createdAt, @updatedAt, @deletedAt)
+    `INSERT INTO plans (id, user_id, name, order_key, is_public, field_hlc, created_at, updated_at, deleted_at)
+     VALUES (@id, @userId, @name, @orderKey, @isPublic, @fieldHlc, @createdAt, @updatedAt, @deletedAt)
      ON CONFLICT(id) DO UPDATE SET
-       name = excluded.name, order_key = excluded.order_key, field_hlc = excluded.field_hlc,
+       name = excluded.name, order_key = excluded.order_key,
+       is_public = excluded.is_public, field_hlc = excluded.field_hlc,
        updated_at = excluded.updated_at, deleted_at = excluded.deleted_at`,
-  ).run({ ...p, userId, fieldHlc: JSON.stringify(p.fieldHlc) });
+  ).run({ ...p, userId, isPublic: p.isPublic ? 1 : 0, fieldHlc: JSON.stringify(p.fieldHlc) });
 }
 
 /** The owner of a plan, if it exists (deleted plans still count). */

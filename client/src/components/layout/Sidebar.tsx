@@ -23,6 +23,7 @@ import { CALENDAR_PATH, MANAGE_CALENDARS_PATH, PUBLIC_CALENDARS_PATH } from '../
 import { useCalendarPrefs } from '../calendar/useCalendarPrefs';
 import { MANAGE_PLANS_PATH } from '../plan/ManagePlans';
 import { planPath } from '../plan/PlansHome';
+import { PUBLIC_PLANS_PATH } from '../plan/paths';
 import { ModuleSwitch } from './ModuleSwitch';
 import { SyncBadge } from './SyncBadge';
 import { useSubmitGuard } from '../../lib/submitGuard';
@@ -250,6 +251,13 @@ function PlanNav({
           );
         })}
       </ul>
+
+      <ManageLink
+        href={PUBLIC_PLANS_PATH}
+        label={t.plan.publicPlans}
+        active={active(PUBLIC_PLANS_PATH)}
+        onNavigate={onNavigate}
+      />
 
       <ManageLink
         href={MANAGE_PLANS_PATH}
