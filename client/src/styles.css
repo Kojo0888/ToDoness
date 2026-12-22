@@ -2822,6 +2822,11 @@ h2.nav-heading {
   .plan-frame {
     --scrollbar: 22px;
   }
+
+  /* Room for the gear on the same line. */
+  .plan-zoom input {
+    width: 8rem;
+  }
 }
 
 .manage-public {
