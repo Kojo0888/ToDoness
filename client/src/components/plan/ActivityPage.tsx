@@ -27,6 +27,7 @@ import { db, repo } from '../../app/container';
 import { t } from '../../app/strings';
 import { useUndoToast } from '../common/Toast';
 import { AppBar } from '../common/icons';
+import { AttachmentsSection } from '../lists/Attachments';
 import { InfoTip } from '../common/InfoTip';
 import { planPath } from './PlansHome';
 
@@ -112,6 +113,11 @@ export function ActivityPage({ planId, activityId }: { planId: string; activityI
         activities={activities}
         tree={tree}
         change={change}
+      />
+
+      <AttachmentsSection
+        key={`files-${activity.id}`}
+        parent={{ kind: 'activities', id: activity.id }}
       />
 
       <div className="plan-details-actions">
@@ -275,8 +281,8 @@ function ActivityFields({
 }
 
 /**
- * Part of (FR-177): none, a group to join, or a new group with another activity. Only what
- * the rules allow is offered: not the activity itself or anything inside it, nothing deeper
+ * Part of (FR-177, FR-267): none, a section to join, or another activity, which becomes a
+ * section. Only what the rules allow is offered: not the activity itself or anything inside it, nothing deeper
  * than GROUP_DEPTH_MAX.
  */
 function PartOf({
@@ -307,8 +313,7 @@ function PartOf({
         onChange={(e) => {
           const [kind, target] = e.target.value.split(':') as [string, string | undefined];
           if (kind === '') change(() => repo.moveToGroup(id, null));
-          else if (kind === 'group') change(() => repo.moveToGroup(id, target!));
-          else change(() => repo.groupActivities(target!, id));
+          else change(() => repo.moveToGroup(id, target!));
         }}
       >
         <option value="">{t.plan.partOfNone}</option>
@@ -322,10 +327,10 @@ function PartOf({
           </optgroup>
         )}
         {others.length > 0 && (
-          <optgroup label={t.plan.partOfNew}>
+          <optgroup label={t.plan.partOfActivities}>
             {others.map((a) => (
-              <option key={a.id} value={`with:${a.id}`}>
-                {t.plan.newGroupWith(a.name)}
+              <option key={a.id} value={`group:${a.id}`}>
+                {a.name}
               </option>
             ))}
           </optgroup>

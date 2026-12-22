@@ -215,6 +215,17 @@ export class TodonessDB extends Dexie {
         });
       await tx.table('meta').delete('lastServerSeq');
     });
+    // Public plans (docs/planner-improvements). The server leaves `isPublic` of a plan out
+    // for apps that do not ask for it, so the cursor is reset again to read it.
+    this.version(13).upgrade(async (tx) => {
+      await tx
+        .table('plans')
+        .toCollection()
+        .modify((p) => {
+          p.isPublic ??= false;
+        });
+      await tx.table('meta').delete('lastServerSeq');
+    });
   }
 
   async getMeta<T>(key: string): Promise<T | undefined> {

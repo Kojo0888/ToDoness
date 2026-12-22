@@ -107,6 +107,8 @@ const noteFields = {
 const planFields = {
   name: z.string().trim().min(1).max(PLAN_NAME_MAX),
   orderKey: orderKeySchema,
+  /** Readable by every logged-in user (docs/planner-improvements FR-265). */
+  isPublic: z.boolean(),
 };
 
 /** A calendar day, `YYYY-MM-DD` (docs/plan/PRD.md section 5). */
@@ -265,7 +267,10 @@ export const noteUpdatePatchSchema = z
   .refine(notEmpty, NOT_EMPTY);
 export type NotePatch = z.infer<typeof noteUpdatePatchSchema>;
 
-export const planCreatePatchSchema = z.strictObject(planFields);
+export const planCreatePatchSchema = z.strictObject({
+  ...planFields,
+  isPublic: planFields.isPublic.optional(),
+});
 export const planUpdatePatchSchema = z
   .strictObject(planFields)
   .partial()

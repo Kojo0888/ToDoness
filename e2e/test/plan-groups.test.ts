@@ -92,6 +92,20 @@ async function addActivity(page: Page, name: string) {
   await block(page, name).waitFor();
 }
 
+/** Puts Pages and Forms into the activity "Pages & Forms", which so becomes a section. */
+async function makeSection(page: Page) {
+  await drag(page, block(page, 'Pages'), { onto: block(page, 'Pages & Forms') });
+  await groupHead(page, 'Pages & Forms').waitFor();
+  await drag(page, block(page, 'Forms'), { onto: groupHead(page, 'Pages & Forms') });
+  await waitInside(page, 2);
+}
+
+const waitInside = (page: Page, n: number) =>
+  page.waitForFunction(
+    (count) => document.querySelectorAll('.plan-bar[data-parent-id]').length === count,
+    n,
+  );
+
 /** Presses on the middle of `from` and releases on `onto` (or at a point). */
 async function drag(
   page: Page,
@@ -123,17 +137,17 @@ async function drag(
 }
 
 describe('activity groups', () => {
-  it('drags make, fill and leave a group; Undo takes a grouping back; moving the group moves its activities (11.3: 1, 2)', async () => {
-    const { page, t0 } = await withPlan('groups-drag');
+  it('drags fill and leave a section; Undo takes a move back; moving the section moves its activities (11.3: 1, 2)', async () => {
+    const { page, t0: today0 } = await withPlan('groups-drag');
+    const t0 = plus(today0, 3); // after the activity that becomes the section
+    await addActivity(page, 'Pages & Forms');
     await addActivity(page, 'Pages'); // t0 .. t0+2
     await addActivity(page, 'Forms'); // t0+3 .. t0+5
     await addActivity(page, 'Tests'); // t0+6 .. t0+8
 
-    // The middle of Forms onto Pages (another row): a new group with both.
-    await drag(page, block(page, 'Forms'), { onto: block(page, 'Pages') });
-    await groupHead(page, 'Pages & Forms').waitFor();
+    await makeSection(page);
     await expect.poll(() => rowNames(page)).toEqual(['Pages & Forms', 'Pages', 'Forms', 'Tests']);
-    // The group covers its children (FR-175).
+    // The section covers its children (FR-175).
     await waitGroupDays(page, 'Pages & Forms', t0, plus(t0, 5));
     const box = (await groupBox(page, 'Pages & Forms').boundingBox())!;
     for (const name of ['Pages', 'Forms']) {
@@ -144,12 +158,11 @@ describe('activity groups', () => {
       expect(b.y + b.height).toBeLessThan(box.y + box.height);
     }
 
-    // Undo last change takes the grouping back, with the group it made (FR-187).
+    // Undo last change takes the last move back (FR-187).
     await undo(page).click();
-    await groupHead(page, 'Pages & Forms').waitFor({ state: 'detached' });
-    await expect.poll(() => rowNames(page)).toEqual(['Pages', 'Forms', 'Tests']);
-    await drag(page, block(page, 'Forms'), { onto: block(page, 'Pages') });
-    await groupHead(page, 'Pages & Forms').waitFor();
+    await waitInside(page, 1);
+    await drag(page, block(page, 'Forms'), { onto: groupHead(page, 'Pages & Forms') });
+    await waitInside(page, 2);
 
     // Tests onto the group's box: it joins as the last child.
     await drag(page, block(page, 'Tests'), { onto: groupHead(page, 'Pages & Forms') });
@@ -180,11 +193,11 @@ describe('activity groups', () => {
 
   it('collapses to one { } block, survives a reload, a double click opens and closes it and never marks it done, hiding done hides it, the name column is a tree (11.3: 3, 5, 7)', async () => {
     const { page } = await withPlan('groups-collapse');
+    await addActivity(page, 'Pages & Forms');
     await addActivity(page, 'Pages');
     await addActivity(page, 'Forms');
     await addActivity(page, 'Tests');
-    await drag(page, block(page, 'Forms'), { onto: block(page, 'Pages') });
-    await groupHead(page, 'Pages & Forms').waitFor();
+    await makeSection(page);
 
     await collapseButton(page, 'Pages & Forms').click();
     const g = block(page, 'Pages & Forms');
@@ -237,13 +250,14 @@ describe('activity groups', () => {
   });
 
   it('links to and from a group push all its activities; a link into itself is refused (11.3: 4)', async () => {
-    const { page, t0 } = await withPlan('groups-links');
+    const { page, t0: today0 } = await withPlan('groups-links');
+    const t0 = plus(today0, 3); // after the activity that becomes the section
+    await addActivity(page, 'Pages & Forms');
     await addActivity(page, 'Design'); // t0 .. t0+2
     await addActivity(page, 'Pages'); // t0+3 .. t0+5
     await addActivity(page, 'Forms'); // t0+6 .. t0+8
     await addActivity(page, 'Launch day'); // t0+9 .. t0+11
-    await drag(page, block(page, 'Forms'), { onto: block(page, 'Pages') });
-    await groupHead(page, 'Pages & Forms').waitFor();
+    await makeSection(page);
 
     // Design → group, then a longer Design pushes both activities of the group.
     await drag(page, endGrip(page, 'Design'), { onto: groupHead(page, 'Pages & Forms') });
@@ -270,18 +284,21 @@ describe('activity groups', () => {
 
   it('the details page sets Part of, and ungroups or deletes a group with Undo (11.3: 6)', async () => {
     const { page } = await withPlan('groups-details');
+    await addActivity(page, 'Pages & Forms');
     await addActivity(page, 'Pages');
     await addActivity(page, 'Forms');
     await addActivity(page, 'Tests');
 
-    // Part of: a new group with another activity.
-    await detailsLink(page, 'Forms').click();
-    await page.getByLabel('Part of').selectOption({ label: 'New group with Pages' });
-    await page
-      .getByLabel('Part of')
-      .locator('option:checked', { hasText: 'Pages & Forms' })
-      .waitFor({ state: 'attached' });
-    await page.getByRole('link', { name: 'Back to Launch' }).click();
+    // Part of: another activity, which becomes a section.
+    for (const name of ['Pages', 'Forms']) {
+      await page.getByRole('link', { name: `Details of ${name}`, exact: true }).click();
+      await page.getByLabel('Part of').selectOption({ label: 'Pages & Forms' });
+      await page
+        .getByLabel('Part of')
+        .locator('option:checked', { hasText: 'Pages & Forms' })
+        .waitFor({ state: 'attached' });
+      await page.getByRole('link', { name: 'Back to Launch' }).click();
+    }
     await groupHead(page, 'Pages & Forms').waitFor();
 
     // Part of: join the group, then none.

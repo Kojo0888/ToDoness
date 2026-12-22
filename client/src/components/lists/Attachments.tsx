@@ -38,8 +38,8 @@ interface Running {
 }
 
 /**
- * The attachments of one task, note or event: list, add, remove (FR-48 – FR-55, FR-249 –
- * FR-254). A plain `todoId` is a task.
+ * The attachments of one task, note, event or activity: list, add, remove (FR-48 – FR-55,
+ * FR-249 – FR-254, FR-269). A plain `todoId` is a task.
  */
 export function AttachmentsSection({
   todoId,

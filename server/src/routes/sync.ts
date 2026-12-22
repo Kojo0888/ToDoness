@@ -84,6 +84,9 @@ export function syncRoutes({
     // `events=…,description`.
     const knowsPublicCalendars = c.req.query('calendars') === 'public';
     const knowsDescription = eventFlags.has('description');
+    // Apps from before public plans refuse `isPublic` on a plan (docs/planner-improvements);
+    // the current app asks with `planFlags=public`.
+    const knowsPublicPlans = c.req.query('planFlags') === 'public';
     const userId = c.get('user').id;
 
     // Accounts from before note lists get "My notes" at their first sync (FR-124).
@@ -140,7 +143,11 @@ export function syncRoutes({
             const g = knowsGroups ? d : withoutField(r.entity, d, 'parentId');
             const e = knowsEventRepeat ? g : withoutEventRepeat(r.entity, g);
             const f = knowsDescription ? e : withoutField(r.entity, e, 'description');
-            return knowsPublicCalendars ? f : withoutField(r.entity, f, 'isPublic');
+            const h =
+              knowsPublicCalendars || r.entity !== 'calendar'
+                ? f
+                : withoutField(r.entity, f, 'isPublic');
+            return knowsPublicPlans || r.entity !== 'plan' ? h : withoutPlanPublic(h);
           })(remindersAsList ? JSON.parse(r.patch) : legacyPatch(r.entity, JSON.parse(r.patch))),
           hlc: r.hlc,
         })),
@@ -190,6 +197,13 @@ function withoutField(
   if (entity !== owner[field] || !(field in patch)) return patch;
   const rest = { ...patch };
   delete rest[field];
+  return rest;
+}
+
+/** For apps from before public plans: a plan without `isPublic`. */
+function withoutPlanPublic(patch: Record<string, unknown>): Record<string, unknown> {
+  const rest = { ...patch };
+  delete rest.isPublic;
   return rest;
 }
 

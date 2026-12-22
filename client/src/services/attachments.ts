@@ -70,7 +70,8 @@ export async function fetchMaxAttachmentBytes(): Promise<number | undefined> {
 // ---------------------------------------------------------------------------
 
 /** What a file belongs to. A plain string means a task (the first kind that had files). */
-export type AttachmentParent = { kind: 'todos' | 'notes' | 'events'; id: string } | string;
+export type AttachmentParent =
+  { kind: 'todos' | 'notes' | 'events' | 'activities'; id: string } | string;
 
 const parentUrl = (parent: AttachmentParent) => {
   const { kind, id } = typeof parent === 'string' ? { kind: 'todos', id: parent } : parent;

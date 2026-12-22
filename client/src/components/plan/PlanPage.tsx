@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type FormEvent,
@@ -51,6 +52,11 @@ export function PlanPage({ planId }: { planId: string }) {
   const tree = useMemo(() => planTree(activities), [activities]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
+  // The selection as of now, for adds that follow each other before the screen has updated.
+  const selectedRef = useRef<string | null>(null);
+  useEffect(() => {
+    selectedRef.current = selectedId;
+  }, [selectedId]);
   // Every change of this page goes through here: one at a time, undoable where it alters
   // dates or links, and failures are shown (services/planChanges.ts, FR-147).
   const [changes] = useState(() =>
@@ -138,7 +144,16 @@ export function PlanPage({ planId }: { planId: string }) {
     const trimmed = newName.trim();
     if (!trimmed) return;
     setNewName('');
-    await changes.run(() => repo.createActivity(planId, trimmed));
+    await changes.run(async () => {
+      // Below the selected activity, which the new one then replaces (FR-262).
+      const after = selectedRef.current;
+      const created = await repo.createActivity(planId, trimmed, after ?? undefined);
+      if (after !== null) {
+        selectedRef.current = created.id;
+        setSelectedId(created.id);
+      }
+      return created;
+    });
   }
 
   return (
@@ -152,7 +167,9 @@ export function PlanPage({ planId }: { planId: string }) {
           <input
             type="text"
             aria-label={t.plan.addActivity}
-            placeholder={t.plan.addActivityPlaceholder}
+            placeholder={
+              selected ? t.plan.addBelowPlaceholder(selected.name) : t.plan.addActivityPlaceholder
+            }
             value={newName}
             maxLength={ACTIVITY_NAME_MAX}
             onChange={(e) => setNewName(e.target.value)}

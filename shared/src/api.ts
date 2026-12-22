@@ -192,3 +192,27 @@ export const backupStatusSchema = backupSettingsSchema.extend({
   backups: z.array(backupFileSchema),
 });
 export type BackupStatus = z.infer<typeof backupStatusSchema>;
+
+/** The public plans of other users with their activities, read-only (FR-266). */
+export const publicPlansResponseSchema = z.object({
+  plans: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      ownerEmail: z.string(),
+      activities: z.array(
+        z.object({
+          id: z.string(),
+          name: z.string(),
+          start: z.string(),
+          days: z.number(),
+          dependsOn: z.array(z.string()),
+          done: z.boolean(),
+          parentId: z.string().nullable(),
+          orderKey: z.string(),
+        }),
+      ),
+    }),
+  ),
+});
+export type PublicPlansResponse = z.infer<typeof publicPlansResponseSchema>;

@@ -79,7 +79,9 @@ describe('sortActivities', () => {
     const y = await s.add('Y', 2);
     const z = await s.add('Z', 4);
     const w = await s.add('W', 1);
-    const g = await s.repo.groupActivities(x.id, y.id); // group of X, Y
+    const g = await s.add('G', 20); // a section for X and Y
+    await s.repo.moveToGroup(x.id, g.id);
+    await s.repo.moveToGroup(y.id, g.id);
     await s.repo.moveToGroup(z.id, g.id); // Z joins it
     await s.repo.sortActivities(s.plan.id);
     const rows = await getActivities(s.db, s.plan.id);

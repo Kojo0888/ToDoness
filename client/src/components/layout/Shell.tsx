@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Redirect, Route, Switch } from 'wouter';
 import { getInbox } from '../../data/queries';
 import { browserStorage, homeOf, readLastModule } from '../../lib/modules';
+import { readMenuHidden, saveMenuHidden } from '../../lib/menuHidden';
 import { db } from '../../app/container';
 import type { StoredUser } from '../../services/session';
 import { t } from '../../app/strings';
@@ -20,6 +21,7 @@ import { ManagePlans } from '../plan/ManagePlans';
 import { ActivityPage } from '../plan/ActivityPage';
 import { PlanPage } from '../plan/PlanPage';
 import { PlansHome } from '../plan/PlansHome';
+import { PublicPlansPage } from '../plan/PublicPlansPage';
 import { PublicListPage } from '../public/PublicListPage';
 import { Reminders } from '../account/Reminders';
 import { RecoveryDialog } from '../account/RecoveryDialog';
@@ -44,6 +46,12 @@ function Home() {
 /** The app once someone is logged in: sidebar plus the selected page. */
 export function Shell({ user }: { user: StoredUser }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  // Only has an effect on a phone held horizontally, where the button shows (FR-264).
+  const [menuHidden, setMenuHidden] = useState(() => readMenuHidden(browserStorage()));
+  function toggleMenuHidden() {
+    saveMenuHidden(browserStorage(), !menuHidden);
+    setMenuHidden(!menuHidden);
+  }
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -55,7 +63,7 @@ export function Shell({ user }: { user: StoredUser }) {
   return (
     <ToastProvider>
       <DragAndDrop>
-        <div className="shell">
+        <div className={`shell${menuHidden ? ' menu-hidden' : ''}`}>
           <header className="topbar">
             <button
               type="button"
@@ -85,6 +93,16 @@ export function Shell({ user }: { user: StoredUser }) {
               onClick={() => setMenuOpen(false)}
             />
           )}
+          <button
+            type="button"
+            className="menu-toggle"
+            aria-label={menuHidden ? t.nav.showMenu : t.nav.hideMenu}
+            title={menuHidden ? t.nav.showMenu : t.nav.hideMenu}
+            aria-expanded={!menuHidden}
+            onClick={toggleMenuHidden}
+          >
+            <span aria-hidden="true">{menuHidden ? '»' : '«'}</span>
+          </button>
           <RecoveryDialog />
           <Sidebar user={user} open={menuOpen} onNavigate={() => setMenuOpen(false)} />
           <main className="content">
@@ -127,6 +145,9 @@ export function Shell({ user }: { user: StoredUser }) {
               </Route>
               <Route path="/plan/:planId">
                 {(p) => <PlanPage key={p.planId} planId={p.planId} />}
+              </Route>
+              <Route path="/plans/public">
+                <PublicPlansPage />
               </Route>
               <Route path="/plans/manage">
                 <ManagePlans />
