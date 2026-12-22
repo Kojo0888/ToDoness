@@ -43,8 +43,6 @@ async function chip(page: Page, name: string) {
   if (!(await group.isVisible())) await optionsButton(page).click();
   return group.getByRole('button', { name, exact: true });
 }
-const scaleChip = (page: Page, name: string) =>
-  page.getByRole('group', { name: 'Timeline scale' }).getByRole('button', { name, exact: true });
 const detailsLink = (page: Page, name: string) =>
   page.getByRole('link', { name: `Details of ${name}` });
 
@@ -562,7 +560,7 @@ describe('where the name is shown (FR-140, FR-141)', () => {
 });
 
 describe('options and scale (FR-156, FR-157)', () => {
-  it('the gear opens the options; Days / Weeks / Months / Years change the columns; the choice survives a reload; drags work', async () => {
+  it('the gear opens the options; the zoom slider changes the columns; the choice survives a reload; drags work', async () => {
     const { page, t0 } = await withPlan('scale');
     await addActivity(page, 'Design'); // 3 days
 
@@ -575,28 +573,33 @@ describe('options and scale (FR-156, FR-157)', () => {
     await page.keyboard.press('Escape');
     await group.waitFor({ state: 'hidden' });
 
-    await expect(scaleChip(page, 'Days').getAttribute('aria-pressed')).resolves.toBe('true');
+    const zoom = page.getByRole('slider', { name: 'Zoom' });
+    const scale = () => page.locator('.plan-timeline').getAttribute('data-scale');
+    await expect(scale()).resolves.toBe('day');
     const width = async () => Math.round((await block(page, 'Design').boundingBox())!.width);
     expect(await width()).toBe(3 * DAY);
 
-    await scaleChip(page, 'Weeks').click();
-    await expect(page.locator('.plan-timeline').getAttribute('data-scale')).resolves.toBe('week');
-    expect(await width()).toBe(3 * 12);
+    // 63 on the slider is about 12 px a day: the columns are weeks.
+    await zoom.fill('63');
+    await expect.poll(scale).toBe('week');
+    const day = (await width()) / 3;
+    expect(Math.round(day)).toBe(12);
     // A drag of a week's width moves the activity by 7 days.
-    await drag(page, block(page, 'Design'), { dx: 7 * 12 });
+    await drag(page, block(page, 'Design'), { dx: 7 * day });
     await waitDays(page, 'Design', plus(t0, 7), plus(t0, 9));
 
-    await scaleChip(page, 'Months').click();
+    await zoom.fill('35');
+    await expect.poll(scale).toBe('month');
     expect(await width()).toBe(12); // never narrower than 12 px
-    await scaleChip(page, 'Years').click();
+    await zoom.fill('0');
     await page.locator('.plan-head-unit', { hasText: 'Q1' }).first().waitFor();
 
     await page.reload();
     await block(page, 'Design').waitFor();
-    await expect(scaleChip(page, 'Years').getAttribute('aria-pressed')).resolves.toBe('true');
+    await expect(zoom.inputValue()).resolves.toBe('0');
 
     // Update 4 (PRD 9.3) shares this user: sign-ups are limited per hour.
-    await scaleChip(page, 'Days').click();
+    await zoom.fill('85'); // the width it started with
     // 1. The sidebar counts the activities of the plan (FR-160).
     const count = page.getByRole('list', { name: 'Plans' }).locator('.nav-count');
     await expect(count.textContent()).resolves.toBe('1');

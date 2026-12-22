@@ -35,7 +35,6 @@ import {
   arrowPath,
   arrowTip,
   blockBox,
-  dayWidth,
   dragResult,
   groupBox,
   headerUnits,
@@ -44,11 +43,11 @@ import {
   isOverdue,
   nudge,
   planRows,
+  scaleOf,
   timelineRange,
   unitSpans,
   weekShift,
   type DragKind,
-  type Scale,
   type Span,
   type Unit,
 } from '../../lib/timeline';
@@ -60,7 +59,8 @@ import { t } from '../../app/strings';
 interface Props {
   activities: Activity[];
   nameMode: NameMode;
-  scale: Scale;
+  /** The zoom: the width of one day in pixels (FR-270). */
+  dayWidth: number;
   /** Done activities get no row, block or arrows (FR-162). */
   hideDone: boolean;
   /** Groups drawn as one row (FR-180, FR-181). */
@@ -110,6 +110,9 @@ interface Drag {
   settling: boolean;
 }
 
+/** The grid is never narrower than this many pixels. */
+const GRID_MIN = 1200;
+
 /** Narrower than this, a block shows no grip marks and its name goes after it. */
 const NARROW_BLOCK = 48;
 
@@ -128,7 +131,7 @@ const sameSpan = (a: Span, b: Span) => a.start === b.start && a.days === b.days;
 export function Timeline({
   activities,
   nameMode,
-  scale,
+  dayWidth: w,
   hideDone,
   collapsed,
   onToggleGroup,
@@ -150,7 +153,7 @@ export function Timeline({
   /** A second click on the same block soon after the first: done / not done (FR-154); for a
    * group it opens or closes it instead (FR-184). */
   const [doubleTap] = useState(() => createDoubleTap());
-  const w = dayWidth(scale);
+  const scale = scaleOf(w);
 
   // The groups and the links do not depend on the days, so they are worked out once per
   // saved state and not on every pointer move of a drag.
@@ -205,7 +208,8 @@ export function Timeline({
   const range = timelineRange(
     rows.map((r) => saved.get(r.id)!),
     today,
-    scale,
+    w,
+    Math.ceil(GRID_MIN / w), // zoomed out, the grid still fills a wide screen
   );
   const gridWidth = range.days * w;
   const rowsHeight = (rows.length + 1) * ROW_HEIGHT;
@@ -452,7 +456,7 @@ export function Timeline({
 
   // ---- what to draw --------------------------------------------------------
 
-  const boxOf = new Map(rows.map((r) => [r.id, blockBox(spanOf(r.id), range, scale)]));
+  const boxOf = new Map(rows.map((r) => [r.id, blockBox(spanOf(r.id), range, w)]));
   const lastRowOf = new Map(boxes.map((b) => [b.id, b.last]));
   const broken = new Set(brokenLinks(shown, links).map((l) => `${l.from}>${l.to}`));
   // An arrow to or from a hidden activity would point at nothing (decision P19). One into a
@@ -618,7 +622,7 @@ export function Timeline({
             </div>
 
             <div className="plan-grid" style={{ width: gridWidth }}>
-              <TimelineHeader first={range.first} days={range.days} today={today} scale={scale} />
+              <TimelineHeader first={range.first} days={range.days} today={today} dayWidth={w} />
 
               <div
                 className={`plan-rows${drag?.groupTo?.kind === 'out' ? ' is-drop-target' : ''}`}
@@ -637,7 +641,7 @@ export function Timeline({
                 }}
               >
                 {scale !== 'day' && (
-                  <UnitLines first={range.first} days={range.days} scale={scale} />
+                  <UnitLines first={range.first} days={range.days} dayWidth={w} />
                 )}
                 <div className="plan-today" style={{ left: todayIndex * w }} />
 
@@ -933,15 +937,14 @@ const TimelineHeader = memo(function TimelineHeader({
   first,
   days,
   today,
-  scale,
+  dayWidth: w,
 }: {
   first: string;
   days: number;
   today: string;
-  scale: Scale;
+  dayWidth: number;
 }) {
-  const w = dayWidth(scale);
-  const [top, bottom] = headerUnits(scale);
+  const [top, bottom] = headerUnits(scaleOf(w));
   const range = { first, days };
   const todayIndex = daysBetween(first, today);
   return (
@@ -989,16 +992,15 @@ const TimelineHeader = memo(function TimelineHeader({
 const UnitLines = memo(function UnitLines({
   first,
   days,
-  scale,
+  dayWidth: w,
 }: {
   first: string;
   days: number;
-  scale: Scale;
+  dayWidth: number;
 }) {
-  const w = dayWidth(scale);
   return (
     <>
-      {unitSpans({ first, days }, headerUnits(scale)[1])
+      {unitSpans({ first, days }, headerUnits(scaleOf(w))[1])
         .slice(1)
         .map((u) => (
           <div key={u.start} className="plan-unit-line" style={{ left: u.index * w }} />

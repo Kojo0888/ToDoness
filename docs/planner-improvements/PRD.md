@@ -25,6 +25,10 @@ have files (tasks, notes and events already can).
   dates it had. (Replaces FR-178: the section is now the user's own activity.)
 - **FR-269** An activity's details page has attachments, with the limits, safety rules and
   owner-only access of notes and events (docs/attachments).
+- **FR-270** A **Zoom** slider replaces the Days · Weeks · Months · Years chips of FR-157: a
+  day is 0.6 to 72 px wide. The columns follow from the width: days from 18 px, weeks from
+  6 px, months from 1.5 px, quarters below. The choice is kept on the device, starting from
+  the scale chosen before.
 
 ## 3. Decisions
 

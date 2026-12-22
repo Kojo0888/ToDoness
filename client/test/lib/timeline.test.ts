@@ -3,13 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { ACTIVITY_DAYS_MAX, planTree } from '@todoness/shared';
 import {
   DAY_WIDTH,
+  DAY_WIDTH_MAX,
+  DAY_WIDTH_MIN,
+  positionOf,
+  scaleOf,
+  widthAt,
   BLOCK_INSET,
   ROW_HEIGHT,
   arrowPath,
   arrowTip,
   blockBox,
   dayAtX,
-  dayWidth,
   headerUnits,
   MIN_BLOCK,
   SCALES,
@@ -151,20 +155,33 @@ describe('arrowPath and arrowTip (FR-148: straight)', () => {
 });
 
 describe('scales (FR-157)', () => {
-  it('a day is 36, 12, 4 or 0.6 pixels wide', () => {
+  it('the header goes from days to quarters as the days get narrower (FR-270)', () => {
     expect(SCALES).toEqual(['day', 'week', 'month', 'year']);
-    expect(dayWidth('day')).toBe(DAY_WIDTH);
-    expect(dayWidth('week')).toBe(12);
-    expect(dayWidth('month')).toBe(4);
-    expect(dayWidth('year')).toBe(0.6);
+    expect([72, DAY_WIDTH, 18].map(scaleOf)).toEqual(['day', 'day', 'day']);
+    expect([17.9, 12, 6].map(scaleOf)).toEqual(['week', 'week', 'week']);
+    expect([5.9, 4, 1.5].map(scaleOf)).toEqual(['month', 'month', 'month']);
+    expect([1.4, 0.6].map(scaleOf)).toEqual(['year', 'year']);
+  });
+
+  it('the slider runs evenly (by ratio) from 0.6 to 72 pixels a day', () => {
+    expect(widthAt(0)).toBe(DAY_WIDTH_MIN);
+    expect(widthAt(100)).toBe(DAY_WIDTH_MAX);
+    expect(widthAt(50)).toBeCloseTo(Math.sqrt(0.6 * 72), 1);
+    // Every step of the slider is kept, so that the arrow keys never get stuck.
+    for (let at = 0; at <= 100; at++) expect(positionOf(widthAt(at))).toBe(at);
+  });
+
+  it('fills at least the asked number of days', () => {
+    expect(timelineRange([], TODAY, 18, 67).days).toBe(67);
+    expect(timelineRange([], TODAY, 0.6, 2000).days).toBeGreaterThanOrEqual(2000);
   });
 
   it('the Days range is unchanged', () => {
-    expect(timelineRange([], TODAY, 'day')).toEqual(timelineRange([], TODAY));
+    expect(timelineRange([], TODAY, 36)).toEqual(timelineRange([], TODAY));
   });
 
   it('the Weeks range starts on a Monday and holds whole weeks', () => {
-    const r = timelineRange([{ start: '2026-03-10', days: 3 }], TODAY, 'week');
+    const r = timelineRange([{ start: '2026-03-10', days: 3 }], TODAY, 12);
     expect(weekShift(r.first)).toBe(0);
     expect(r.first <= '2026-03-03').toBe(true);
     expect(r.days % 7).toBe(0);
@@ -172,7 +189,7 @@ describe('scales (FR-157)', () => {
   });
 
   it('the Months range starts on the 1st and ends at the end of a month', () => {
-    const r = timelineRange([{ start: '2026-03-10', days: 3 }], TODAY, 'month');
+    const r = timelineRange([{ start: '2026-03-10', days: 3 }], TODAY, 4);
     expect(r.first).toBe('2026-02-01');
     const last = unitSpans(r, 'month').at(-1)!;
     expect(last.index + last.days).toBe(r.days);
@@ -180,7 +197,7 @@ describe('scales (FR-157)', () => {
   });
 
   it('the Years range starts on 1 January and covers whole years', () => {
-    const r = timelineRange([{ start: '2027-11-10', days: 100 }], TODAY, 'year');
+    const r = timelineRange([{ start: '2027-11-10', days: 100 }], TODAY, 0.6);
     expect(r.first).toBe('2026-01-01');
     expect(unitSpans(r, 'year').map((u) => u.start)).toEqual([
       '2026-01-01',
@@ -191,16 +208,16 @@ describe('scales (FR-157)', () => {
 
   it('blocks scale with the day width, but are never narrower than 12 px', () => {
     const range = { first: '2026-01-01', days: 365 };
-    expect(blockBox({ start: '2026-01-08', days: 14 }, range, 'week')).toEqual({
+    expect(blockBox({ start: '2026-01-08', days: 14 }, range, 12)).toEqual({
       left: 7 * 12,
       width: 14 * 12,
     });
-    expect(blockBox({ start: '2026-01-11', days: 3 }, range, 'year')).toEqual({
+    expect(blockBox({ start: '2026-01-11', days: 3 }, range, 0.6)).toEqual({
       left: 10 * 0.6,
       width: MIN_BLOCK,
     });
     expect(MIN_BLOCK).toBe(12);
-    expect(dayAtX(range, 12 * 7, 'week')).toBe('2026-01-08');
+    expect(dayAtX(range, 12 * 7, 12)).toBe('2026-01-08');
   });
 
   it('header cells: two rows of units per scale', () => {

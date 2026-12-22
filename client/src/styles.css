@@ -222,6 +222,26 @@ button.link {
   min-height: 2.25rem;
 }
 
+/* The timeline's zoom (docs/planner-improvements FR-270). */
+.plan-zoom {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.plan-zoom input {
+  width: 12rem;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.plan-zoom-unit {
+  min-width: 4.5rem;
+  color: var(--muted);
+}
+
 button:disabled {
   opacity: 0.6;
   cursor: default;
@@ -1348,7 +1368,8 @@ h2.nav-heading {
 @media (max-width: 760px) {
   /* 44 px touch targets (UI_GUIDELINES.md). */
   .btn,
-  .chip-group .chip {
+  .chip-group .chip,
+  .plan-zoom input {
     min-height: 44px;
   }
 
@@ -2068,7 +2089,7 @@ h2.nav-heading {
 }
 
 .plan-timeline {
-  --plan-day: 36px; /* dayWidth(scale) in lib/timeline.ts, set by the component */
+  --plan-day: 36px; /* the zoom, set by the component */
   --plan-row: 44px; /* ROW_HEIGHT */
   --plan-head: 28px;
   --plan-names: 2.75rem; /* the details buttons (FR-149) */

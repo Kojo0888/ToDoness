@@ -4,10 +4,11 @@ import {
   type Activity,
   type PublicPlansResponse,
 } from '@todoness/shared';
-import { SCALES, type Scale } from '../../lib/timeline';
+import { DAY_WIDTH } from '../../lib/timeline';
 import { t } from '../../app/strings';
 import { AppBar } from '../common/icons';
 import { Timeline } from './Timeline';
+import { ZoomSlider } from './ZoomSlider';
 
 type PublicPlan = PublicPlansResponse['plans'][number];
 
@@ -32,7 +33,7 @@ const toActivities = (plan: PublicPlan): Activity[] =>
 export function PublicPlansPage() {
   const [data, setData] = useState<PublicPlansResponse | null | undefined>(undefined);
   const [chosen, setChosen] = useState<string | null>(null);
-  const [scale, setScale] = useState<Scale>('day');
+  const [zoom, setZoom] = useState(DAY_WIDTH);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set<string>());
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -91,26 +92,14 @@ export function PublicPlansPage() {
                 </button>
               ))}
             </div>
-            <div className="chip-group" role="group" aria-label={t.plan.scale}>
-              {SCALES.map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  className={`chip${option === scale ? ' is-selected' : ''}`}
-                  aria-pressed={option === scale}
-                  onClick={() => setScale(option)}
-                >
-                  {t.plan.scales[option]}
-                </button>
-              ))}
-            </div>
+            <ZoomSlider dayWidth={zoom} onChange={setZoom} />
           </div>
           <Timeline
             key={plan.id}
             readOnly
             activities={toActivities(plan)}
             nameMode="column"
-            scale={scale}
+            dayWidth={zoom}
             hideDone={false}
             collapsed={collapsed}
             onToggleGroup={toggleGroup}

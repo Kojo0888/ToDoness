@@ -16,14 +16,14 @@ import { readNameMode, saveNameMode, type NameMode } from '../../lib/planNames';
 import { readHideDone, saveHideDone } from '../../lib/planHideDone';
 import { readAutoSort, saveAutoSort } from '../../lib/planAutoSort';
 import { readCollapsed, saveCollapsed } from '../../lib/planCollapsed';
-import { readScale, saveScale } from '../../lib/planScale';
-import { SCALES, type Scale } from '../../lib/timeline';
+import { readZoom, saveZoom } from '../../lib/planZoom';
 import { createPlanChanges, type PlanError } from '../../services/planChanges';
 import { db, repo } from '../../app/container';
 import { t } from '../../app/strings';
 import { useUndoToast } from '../common/Toast';
 import { PlanOptions } from './PlanOptions';
 import { Timeline } from './Timeline';
+import { ZoomSlider } from './ZoomSlider';
 
 const ERRORS: Record<PlanError, string> = {
   loop: t.plan.loop,
@@ -33,7 +33,7 @@ const ERRORS: Record<PlanError, string> = {
 };
 
 /**
- * One plan: its name, a field for new activities, the scale and the options, the timeline
+ * One plan: its name, a field for new activities, the zoom and the options, the timeline
  * and Undo last change below it (docs/plan/PRD.md). Plans are renamed and deleted on the
  * Manage plans page, as lists are; an activity's details have their own page.
  */
@@ -44,7 +44,7 @@ export function PlanPage({ planId }: { planId: string }) {
   const toast = useUndoToast();
 
   const [nameMode, setNameMode] = useState<NameMode>(() => readNameMode(browserStorage()));
-  const [scale, setScale] = useState<Scale>(() => readScale(browserStorage()));
+  const [zoom, setZoom] = useState(() => readZoom(browserStorage()));
   const [hideDone, setHideDone] = useState(() => readHideDone(browserStorage()));
   const [autoSort, setAutoSort] = useState(() => readAutoSort(browserStorage()));
   // Collapsed groups of this plan, remembered on this device (FR-181).
@@ -134,9 +134,9 @@ export function PlanPage({ planId }: { planId: string }) {
     void changes.sort();
   }
 
-  function chooseScale(next: Scale) {
-    saveScale(browserStorage(), next);
-    setScale(next);
+  function chooseZoom(next: number) {
+    saveZoom(browserStorage(), next);
+    setZoom(next);
   }
 
   async function addActivity(e: FormEvent) {
@@ -179,19 +179,7 @@ export function PlanPage({ planId }: { planId: string }) {
           </button>
         </form>
         <div className="plan-view">
-          <div className="chip-group" role="group" aria-label={t.plan.scale}>
-            {SCALES.map((option) => (
-              <button
-                key={option}
-                type="button"
-                className={`chip${option === scale ? ' is-selected' : ''}`}
-                aria-pressed={option === scale}
-                onClick={() => chooseScale(option)}
-              >
-                {t.plan.scales[option]}
-              </button>
-            ))}
-          </div>
+          <ZoomSlider dayWidth={zoom} onChange={chooseZoom} />
           <PlanOptions
             nameMode={nameMode}
             onNameMode={chooseNames}
@@ -220,7 +208,7 @@ export function PlanPage({ planId }: { planId: string }) {
       <Timeline
         activities={activities}
         nameMode={nameMode}
-        scale={scale}
+        dayWidth={zoom}
         hideDone={hideDone}
         collapsed={collapsed}
         onToggleGroup={toggleGroup}

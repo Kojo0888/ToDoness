@@ -391,7 +391,7 @@ export const t = {
     names: 'Activity names',
     nameModes: { on: 'On block', after: 'After block', column: 'Column' },
     options: 'Timeline options',
-    scale: 'Timeline scale',
+    zoom: 'Zoom',
     hideDone: 'Hide done activities',
     sort: 'Sort activities',
     autoSort: 'Auto sort',
