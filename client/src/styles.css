@@ -2617,7 +2617,8 @@ h2.nav-heading {
   font-size: 0.82rem;
   text-align: left;
   white-space: nowrap;
-  overflow: hidden;
+  /* A title longer than the section runs past its box (FR-271); the dates give way first. */
+  overflow: visible;
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -2651,6 +2652,11 @@ h2.nav-heading {
 }
 
 .plan-bar.is-group .plan-block-name {
+  font-weight: 800;
+}
+
+.plan-bar.is-group .plan-after-name {
+  max-width: none;
   font-weight: 800;
 }
 

@@ -115,6 +115,10 @@ const GRID_MIN = 1200;
 
 /** Narrower than this, a block shows no grip marks and its name goes after it. */
 const NARROW_BLOCK = 48;
+/** What a collapsed section's block needs beside its title (arrow, count, braces), and a
+ * generous width of one bold letter. */
+const GROUP_PADDING = 96;
+const LETTER_WIDTH = 9;
 
 const sameSpan = (a: Span, b: Span) => a.start === b.start && a.days === b.days;
 
@@ -767,8 +771,11 @@ export function Timeline({
                   const box = boxOf.get(r.id)!;
                   // Too narrow for its name (coarse scales): the name goes after the block.
                   const narrow = box.width < NARROW_BLOCK;
-                  const nameOn = nameMode === 'on' && !narrow;
-                  const nameAfter = nameMode === 'after' || (nameMode === 'on' && narrow);
+                  // A section's title is never cut off: too long for its block, it goes after it.
+                  const cramped =
+                    narrow || (isG && box.width < GROUP_PADDING + a.name.length * LETTER_WIDTH);
+                  const nameOn = nameMode === 'on' && !cramped;
+                  const nameAfter = nameMode === 'after' || (nameMode === 'on' && cramped);
                   const end = endDay(span.start, span.days);
                   const lv = isG ? leaves(r.id) : [a];
                   const doneCount = lv.filter((l) => l.done).length;

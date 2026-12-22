@@ -87,6 +87,29 @@ describe('planner improvements', () => {
     await expect.poll(() => rowNames(page)).toEqual(['Website', 'Forms']);
   });
 
+  it('shows the whole title of a narrow section, open or collapsed (FR-271)', async () => {
+    const { page } = await withPlan('titles');
+    const title = 'Marketing website relaunch campaign';
+    await addActivity(page, title);
+    await addActivity(page, 'Forms'); // 3 days: far narrower than the title
+    await dragOnto(page, block(page, 'Forms'), block(page, title));
+    const head = page.locator(`.plan-group-head[aria-label^="${title}, group"]`);
+    await head.waitFor();
+    const name = (await head.locator('.plan-group-name').boundingBox())!;
+    const box = (await page.locator('.plan-group-box').boundingBox())!;
+    expect(name.x + name.width).toBeGreaterThan(box.x + box.width);
+    await expect(head.evaluate((el) => getComputedStyle(el).overflow)).resolves.toBe('visible');
+
+    await page
+      .getByRole('button', { name: `Collapse ${title}` })
+      .first()
+      .click();
+    const after = page.locator('.plan-after-name');
+    await after.waitFor();
+    await expect(after.textContent()).resolves.toBe(title);
+    await expect(after.evaluate((el) => el.scrollWidth <= el.clientWidth)).resolves.toBe(true);
+  });
+
   it('keeps both scroll bars on the screen and they scroll (FR-263)', async () => {
     const { page } = await withPlan('bars', { width: 900, height: 600 });
     for (let i = 1; i <= 12; i++) await addActivity(page, `Task ${i}`);

@@ -94,7 +94,7 @@ sign-up rate limit (≈ 20 per test file).
 
 `docs/<feature>/PRD.md` (requirements FR-n, decisions) and `ImplementationPlan.md` (design,
 steps, "changed on the way"): `mvp`, `v1` (+ `Decisions.md`, `TechStack.md`), `notes`,
-`note-lists`, `ui-refresh`, `plan`, `recovery-upload`, `plan-sort`, `notes-details`, `backup`, `calendar` (+ `mockups.html`), `unstable-connection`, `attachments` (files on tasks, notes, events), `planner-improvements` (add below selected, public plans, sections by drag, files on activities; FR-262 – FR-270). Requirement numbers continue across documents
+`note-lists`, `ui-refresh`, `plan`, `recovery-upload`, `plan-sort`, `notes-details`, `backup`, `calendar` (+ `mockups.html`), `unstable-connection`, `attachments` (files on tasks, notes, events), `planner-improvements` (add below selected, public plans, sections by drag, files on activities; FR-262 – FR-271). Requirement numbers continue across documents
 (latest: `docs/unstable-connection/PRD.md`, FR-255 – FR-261; `docs/attachments/PRD.md`, FR-249 – FR-254; `docs/calendar/PRD.md` section 7, FR-241 – FR-248; backup FR-232 – FR-240; calendar FR-201 – FR-231). Older docs may name file paths from before the current layout.
 
 ## 3. Recipes: which files a typical change touches

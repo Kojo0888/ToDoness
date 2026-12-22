@@ -29,6 +29,9 @@ have files (tasks, notes and events already can).
   day is 0.6 to 72 px wide. The columns follow from the width: days from 18 px, weeks from
   6 px, months from 1.5 px, quarters below. The choice is kept on the device, starting from
   the scale chosen before.
+- **FR-271** A section's title is shown whole: it runs past a narrow section box, and a
+  collapsed section that is too short has its title after the block. (The **Column** name mode
+  keeps its fixed column.)
 
 ## 3. Decisions
 
