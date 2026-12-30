@@ -592,6 +592,7 @@ export const t = {
     theme: 'Theme',
     themes: { system: 'Follow system', light: 'Light', dark: 'Dark' },
     logout: 'Log out',
+    version: (version: string, built: string) => `Version ${version} · built ${built}`,
     push: {
       title: 'Push notifications',
       text: 'Get reminders as notifications even when the app is closed. Needs a connection to the server, and the server must be able to reach your browser’s push service.',

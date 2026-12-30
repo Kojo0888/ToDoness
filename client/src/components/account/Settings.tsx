@@ -41,6 +41,7 @@ export function Settings({ user }: { user: StoredUser }) {
       <button type="button" onClick={() => void session.logout()}>
         {t.settings.logout}
       </button>
+      <p className="app-version">{t.settings.version(__APP_VERSION__, __BUILD_DATE__)}</p>
     </section>
   );
 }
