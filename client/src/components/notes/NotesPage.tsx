@@ -14,7 +14,7 @@ import { useUndoToast } from '../common/Toast';
 import { InfoTip } from '../common/InfoTip';
 import { NoteEditor } from './NoteEditor';
 import { NoteSearch } from './NoteSearch';
-import { DetailsIcon, GripIcon, TrashIcon } from '../common/icons';
+import { DetailsIcon, GripIcon, PublicMark, TrashIcon } from '../common/icons';
 
 /** The address of a note's details page. */
 export const notePath = (id: string) => `/notes/n/${id}`;
@@ -187,6 +187,7 @@ function NoteCard({
         >
           <DetailsIcon />
         </Link>
+        {note.isPublic && <PublicMark others="edit" />}
         <button
           type="button"
           className="icon-btn danger"

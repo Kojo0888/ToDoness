@@ -1,4 +1,5 @@
 import { Link } from 'wouter';
+import { t } from '../../app/strings';
 
 /**
  * Inline SVG icons used in more than one place. Decorative only (`aria-hidden`): the
@@ -84,6 +85,26 @@ export function LockIcon() {
       />
       <path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" strokeWidth="2" />
     </svg>
+  );
+}
+
+/**
+ * A globe beside the name of your own public item (docs/planner-improvements FR-272); a
+ * private one has no mark. Not decorative: its name says what others can do.
+ */
+export function PublicMark({ others }: { others: 'view' | 'edit' }) {
+  const label = others === 'edit' ? t.common.publicEdit : t.common.publicView;
+  return (
+    <span className="public-mark" role="img" aria-label={label} title={label}>
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+        <path
+          d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c3.5 3 3.5 15 0 18M12 3c-3.5 3-3.5 15 0 18"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        />
+      </svg>
+    </span>
   );
 }
 

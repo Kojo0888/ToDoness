@@ -35,6 +35,7 @@ must read this file first. It is linked from [`AGENTS.md`](./AGENTS.md).
 | Back (sub-page app bar)                                    | round icon button + title  | `a.icon-btn.btn-back` with `aria-label` + `title` in `header.app-bar` |
 | Description / help text                                    | "i" info button + tooltip  | `<InfoTip text label>` (`.info-tip`)                                  |
 | A level on a continuous range (timeline zoom)              | slider                     | `<input type="range">` with a label and `aria-valuetext`              |
+| Your own item is public                                    | globe beside its name      | `<PublicMark others="view\|edit">` (nothing when private)             |
 | On/off setting (e.g. a notification channel)               | setting row with switch    | `<SettingRow>` (title, InfoTip, switch, status)                       |
 | Pick one of a few, or several of a few                     | chips (toggle buttons)     | `.chip-group` + `button.chip` with `aria-pressed`                     |
 | On/off                                                     | switch                     | `<input type="checkbox" role="switch">`                               |

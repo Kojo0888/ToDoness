@@ -29,6 +29,9 @@ export const t = {
   loading: 'Loading…',
 
   common: {
+    /** The globe beside your own public items (docs/planner-improvements FR-272). */
+    publicView: 'Public: others can view',
+    publicEdit: 'Public: others can edit',
     /** The "i" button next to a setting or control (docs/note-lists FR-123). */
     moreInfo: (about: string) => `About ${about}`,
     openTasks: (n: number) => `${n} open task${n === 1 ? '' : 's'}`,
