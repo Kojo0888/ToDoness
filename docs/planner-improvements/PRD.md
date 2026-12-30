@@ -32,6 +32,9 @@ have files (tasks, notes and events already can).
 - **FR-271** A section's title is shown whole: it runs past a narrow section box, and a
   collapsed section that is too short has its title after the block. (The **Column** name mode
   keeps its fixed column.)
+- **FR-272** Your own public items carry a small globe, private ones nothing: task lists, plans
+  and calendars in the sidebar, notes on their card, and a plan beside its title. Its tooltip
+  and accessible name say whether others can view or edit. No other element is added.
 
 ## 3. Decisions
 

@@ -20,6 +20,7 @@ import { readZoom, saveZoom } from '../../lib/planZoom';
 import { createPlanChanges, type PlanError } from '../../services/planChanges';
 import { db, repo } from '../../app/container';
 import { t } from '../../app/strings';
+import { PublicMark } from '../common/icons';
 import { useUndoToast } from '../common/Toast';
 import { PlanOptions } from './PlanOptions';
 import { Timeline } from './Timeline';
@@ -159,7 +160,10 @@ export function PlanPage({ planId }: { planId: string }) {
   return (
     <section className="plan-page" aria-label={plan.name}>
       <header className="list-head">
-        <h2>{plan.name}</h2>
+        <h2>
+          {plan.name}
+          {plan.isPublic && <PublicMark others="view" />}
+        </h2>
       </header>
 
       <div className="plan-tools">

@@ -24,6 +24,7 @@ import { useCalendarPrefs } from '../calendar/useCalendarPrefs';
 import { MANAGE_PLANS_PATH } from '../plan/ManagePlans';
 import { planPath } from '../plan/PlansHome';
 import { PUBLIC_PLANS_PATH } from '../plan/paths';
+import { PublicMark } from '../common/icons';
 import { ModuleSwitch } from './ModuleSwitch';
 import { SyncBadge } from './SyncBadge';
 import { useSubmitGuard } from '../../lib/submitGuard';
@@ -90,6 +91,7 @@ function TasksNav({
             key={l.id}
             id={l.id}
             name={l.name}
+            isPublic={l.isPublic}
             count={counts.get(l.id) ?? 0}
             active={active(`/l/${l.id}`)}
             onNavigate={onNavigate}
@@ -242,6 +244,7 @@ function PlanNav({
                 onClick={onNavigate}
               >
                 <span className="nav-name">{p.name}</span>
+                {p.isPublic && <PublicMark others="view" />}
                 {/* All activities, done ones included (FR-160, decision P17). */}
                 <span className="nav-count" title={t.common.activitiesCount(count)}>
                   {count}
@@ -306,6 +309,7 @@ function CalendarNav({
             >
               <span className={`cal-dot cal-${c.color}`} aria-hidden="true" />
               <span className="nav-name">{t.calendar.showCalendar(c.name)}</span>
+              {c.isPublic && <PublicMark others="view" />}
             </button>
           );
         })}
@@ -343,12 +347,14 @@ function CalendarNav({
 function ListLink({
   id,
   name,
+  isPublic,
   count,
   active,
   onNavigate,
 }: {
   id: string;
   name: string;
+  isPublic: boolean;
   /** Open tasks (FR-132), shown like the note counts. */
   count: number;
   active: boolean;
@@ -364,6 +370,7 @@ function ListLink({
         onClick={onNavigate}
       >
         <span className="nav-name">{name}</span>
+        {isPublic && <PublicMark others="edit" />}
         <span className="nav-count" title={t.common.openTasks(count)}>
           {count}
         </span>

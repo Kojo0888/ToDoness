@@ -155,6 +155,10 @@ describe('planner improvements', () => {
     const sidebar = page.locator('.sidebar');
     const content = page.locator('main.content');
     const wide = (await content.boundingBox())!.width;
+    // The plans in the menu get their full height, though the screen is low.
+    const plan = sidebar.getByRole('link', { name: /^Launch/ });
+    const room = (await sidebar.locator('.nav-scroll').boundingBox())!.height;
+    expect(room).toBeGreaterThan((await plan.boundingBox())!.height);
     await page.getByRole('button', { name: 'Hide menu' }).click();
     await sidebar.waitFor({ state: 'hidden' });
     expect((await content.boundingBox())!.width).toBeGreaterThan(wide + 200);
@@ -183,6 +187,52 @@ describe('planner improvements', () => {
     await block(other, 'Secret sauce').waitFor();
     expect(await other.locator('.plan-handle').count()).toBe(0);
     expect(await other.locator('.plan-details-btn').count()).toBe(0);
+  });
+
+  it('marks your public items with a globe, and only those (FR-272)', async () => {
+    const { page } = await withPlan('globe');
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    const module = (name: string) =>
+      page.getByRole('group', { name: 'Modules' }).getByRole('link', { name }).click();
+    const canView = 'Public: others can view';
+    const canEdit = 'Public: others can edit';
+
+    // Plan: in the sidebar and beside its title.
+    expect(await page.locator('.public-mark').count()).toBe(0);
+    await page.getByRole('link', { name: 'Manage plans' }).click();
+    await page.getByRole('switch', { name: 'Public: Launch' }).click();
+    const plan = nav.getByRole('link', { name: /^Launch/ });
+    await plan.getByRole('img', { name: canView }).waitFor();
+    await plan.click();
+    await page.getByRole('heading', { level: 2 }).getByRole('img', { name: canView }).waitFor();
+
+    // Task list: the mark comes and goes with the switch.
+    await module('Tasks');
+    const list = page.getByRole('switch', { name: 'Public list' });
+    await list.click();
+    const inbox = nav.getByRole('link', { name: /^Inbox/ });
+    await inbox.getByRole('img', { name: canEdit }).waitFor();
+    await list.click();
+    await inbox.getByRole('img').waitFor({ state: 'detached' });
+
+    // Notes: on the card.
+    await module('Notes');
+    for (const text of ['Mine', 'Shared']) {
+      await page.getByLabel('New note', { exact: true }).fill(text);
+      await page.getByRole('button', { name: 'Add note', exact: true }).click();
+      await page.locator('.note').filter({ hasText: text }).waitFor();
+    }
+    await page.locator('.note a[aria-label^="Open details"]').first().click();
+    await page.getByRole('switch', { name: 'Public' }).click();
+    await page.goBack();
+    await page.locator('.note.is-public').getByRole('img', { name: canEdit }).waitFor();
+    expect(await page.locator('.note .public-mark').count()).toBe(1);
+
+    // Calendar: in the sidebar.
+    await module('Calendar');
+    await page.getByRole('link', { name: 'Manage calendars' }).click();
+    await page.getByRole('switch', { name: 'Public: My calendar' }).click();
+    await nav.locator('.cal-toggle').getByRole('img', { name: canView }).waitFor();
   });
 
   it('adds a file to an activity (FR-269)', async () => {

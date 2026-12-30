@@ -347,7 +347,7 @@ describe('public lists and notes offline (FR-106 – FR-111)', () => {
     await modules(ann.page).getByRole('link', { name: 'Tasks' }).click();
     await ann.page
       .getByRole('navigation')
-      .getByRole('link', { name: /^Recipes \d+$/ }) // the name and its open-task count
+      .getByRole('link', { name: /^Recipes Public: others can edit \d+$/ }) // Ann's own: name, globe, open tasks
       .click();
     await syncNow(ann.page);
     await ann.page.getByRole('link', { name: 'Bread offline' }).waitFor({ timeout: 20_000 });
@@ -391,7 +391,7 @@ describe('public lists and notes offline (FR-106 – FR-111)', () => {
     await modules(ann.page).getByRole('link', { name: 'Tasks' }).click();
     await ann.page
       .getByRole('navigation')
-      .getByRole('link', { name: /^Recipes \d+$/ }) // the name and its open-task count
+      .getByRole('link', { name: /^Recipes Public: others can edit \d+$/ }) // Ann's own: name, globe, open tasks
       .click();
     const toggle = ann.page.getByRole('switch', { name: /Public list/ });
     await toggle.click();

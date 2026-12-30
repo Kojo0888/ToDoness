@@ -1182,6 +1182,19 @@ h2.nav-heading {
   cursor: help;
 }
 
+/* Beside the name of your own public item (docs/planner-improvements FR-272). */
+.public-mark {
+  display: inline-flex;
+  flex: none;
+  margin-left: 0.4rem;
+  vertical-align: -0.15em;
+}
+
+.cal-toggle .public-mark,
+.note-controls .public-mark {
+  margin-left: 0;
+}
+
 .nav-count {
   float: right;
   min-width: 1.6rem;
@@ -2875,6 +2888,16 @@ h2.nav-heading {
     height: 44px;
     padding: 0;
     font-size: 1.25rem;
+  }
+
+  /* Too low for a fixed footer: the whole menu scrolls, or its lists get no room at all. */
+  .sidebar {
+    overflow-y: auto;
+  }
+
+  .nav-scroll {
+    flex: none;
+    overflow: visible;
   }
 
   .shell.menu-hidden {
